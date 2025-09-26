@@ -29,6 +29,7 @@ class SessionState:
     current_audio_stream: Optional[Any] = None
     genai_session: Optional[Any] = None
     received_model_response: bool = False  # Track if we've received a model response in current turn
+    response_blocked: bool = False  # Track if current response was blocked by Model Armor
 
 # Global session storage
 active_sessions: Dict[str, SessionState] = {}

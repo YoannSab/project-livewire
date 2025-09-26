@@ -57,7 +57,10 @@ async def create_gemini_session():
                 http_options={'api_version': 'v1alpha'},
                 api_key=api_config.api_key
             )
-                
+        logger.info(f"Gemini client initialized with model: {MODEL}")
+        
+        logger.debug(f"Using LiveConnectConfig with response_modalities: {CONFIG}")
+        
         # Create the session
         session = client.aio.live.connect(
             model=MODEL,

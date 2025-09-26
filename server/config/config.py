@@ -21,6 +21,7 @@ import logging
 from typing import Optional
 from dotenv import load_dotenv
 from google.cloud import secretmanager
+from google.genai import types
 
 logger = logging.getLogger(__name__)
 
@@ -67,8 +68,8 @@ class ApiConfig:
         except Exception as e:
             logger.warning(f"Failed to get OpenWeather API key from Secret Manager: {e}")
             self.weather_api_key = os.getenv('OPENWEATHER_API_KEY')
-            if not self.weather_api_key:
-                raise ConfigurationError("OpenWeather API key not available")
+            # if not self.weather_api_key:
+            #     raise ConfigurationError("OpenWeather API key not available")
 
         if not self.use_vertex:
             try:
@@ -115,29 +116,9 @@ except Exception as e:
 
 logger.info(f"System instructions: {SYSTEM_INSTRUCTIONS}")
 
-# Gemini Configuration
-CONFIG = {
-    "generation_config": {
-        "response_modalities": ["AUDIO"],
-        "speech_config": VOICE
-    },
-    "tools": [{
-        "function_declarations": [
-            {
-                "name": "get_weather",
-                "description": "Get weather information for a location",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "city": {
-                            "type": "string",
-                            "description": "The city or location to get weather for"
-                        }
-                    },
-                    "required": ["city"]
-                }
-            },
-        ]
-    }],
-    "system_instruction": SYSTEM_INSTRUCTIONS
-} 
+CONFIG = types.LiveConnectConfig(
+    response_modalities=["AUDIO"],
+    system_instruction=SYSTEM_INSTRUCTIONS,
+    output_audio_transcription=types.AudioTranscriptionConfig(),
+    input_audio_transcription=types.AudioTranscriptionConfig()
+)

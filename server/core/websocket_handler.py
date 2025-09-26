@@ -27,6 +27,7 @@ from google.genai import types
 from core.tool_handler import execute_tool
 from core.session import create_session, remove_session, SessionState
 from core.gemini_client import create_gemini_session
+from core.model_armor import model_armor_client
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +129,8 @@ async def handle_client_messages(websocket: Any, session: SessionState) -> None:
     try:
         async for message in websocket:
             try:
+                
+                
                 data = json.loads(message)
                 
                 if "type" in data:
@@ -160,8 +163,41 @@ async def handle_client_messages(websocket: Any, session: SessionState) -> None:
                         })
                         logger.info("Image sent to Gemini")
                     elif data["type"] == "text":
+                        logger.info("Processing text input from user...")
+                        text_input = data.get("data", "")
+                        
+                        # Sanitize user prompt with Model Armor
+                        sanitization_result = await model_armor_client.sanitize_user_prompt(text_input)
+                        
+                        if sanitization_result['blocked']:
+                            logger.warning(f"User prompt blocked by Model Armor: {text_input[:50]}...")
+                            
+                            # Prepare detailed blocking message
+                            block_details = model_armor_client.prepare_block_details(
+                                sanitization_result,
+                                "Your message was blocked due to safety concerns.",
+                                "user_prompt",
+                                original_blocked=True
+                            )
+                            
+                            # Send blocked message to client
+                            await websocket.send(json.dumps({
+                                "type": "blocked_content",
+                                "data": block_details
+                            }))
+                            continue
+                        
+                        # Use original text (Model Armor doesn't modify content)
+                        final_text = text_input
+                        
+                        # Log sanitization results
+                        if sanitization_result['sanitized']:
+                            logger.info(f"User prompt passed Model Armor check (risk: {sanitization_result['risk_level']})")
+                        else:
+                            logger.warning("Model Armor sanitization failed, using original text")
+                        
                         logger.info("Sending text to Gemini...")
-                        await session.genai_session.send(input=data.get("data"), end_of_turn=True)
+                        await session.genai_session.send(input=final_text, end_of_turn=True)
                         logger.info("Text sent to Gemini")
                     elif data["type"] == "end":
                         logger.info("Received end signal")
@@ -186,24 +222,38 @@ async def handle_gemini_responses(websocket: Any, session: SessionState) -> None
     try:
         while True:
             async for response in session.genai_session.receive():
-                try:
-                    # Replace audio data with placeholder in debug output
-                    debug_response = str(response)
-                    if 'data=' in debug_response and 'mime_type=\'audio/pcm' in debug_response:
-                        debug_response = debug_response.split('data=')[0] + 'data=<audio data>' + debug_response.split('mime_type=')[1]
-                    logger.debug(f"Received response from Gemini: {debug_response}")
-                    
-                    # If there's a tool call, add it to the queue and continue
-                    if response.tool_call:
-                        await tool_queue.put(response.tool_call)
-                        continue  # Continue processing other responses while tool executes
-                    
-                    # Process server content (including audio) immediately
-                    await process_server_content(websocket, session, response.server_content)
-                    
-                except Exception as e:
-                    logger.error(f"Error handling Gemini response: {e}")
-                    logger.error(f"Full traceback:\n{traceback.format_exc()}")
+                    try:
+                        # Replace audio data with placeholder in debug output
+                        debug_response = str(response)
+                        if 'data=' in debug_response and 'mime_type=\'audio/pcm' in debug_response:
+                            debug_response = debug_response.split('data=')[0] + 'data=<audio data>' + debug_response.split('mime_type=')[1]
+                        logger.debug(f"Received response from Gemini: {debug_response}")
+                        
+                        # Log more details about the response structure
+                        if hasattr(response, 'server_content') and response.server_content:
+                            sc = response.server_content
+                            logger.debug(f"server_content attributes: model_turn={hasattr(sc, 'model_turn')}, turn_complete={hasattr(sc, 'turn_complete')}, interrupted={hasattr(sc, 'interrupted')}")
+                            if hasattr(sc, 'model_turn') and sc.model_turn:
+                                logger.debug(f"model_turn has {len(sc.model_turn.parts)} parts")
+                                for i, part in enumerate(sc.model_turn.parts):
+                                    part_info = []
+                                    if hasattr(part, 'text') and part.text:
+                                        part_info.append(f"text='{part.text[:50]}{'...' if len(part.text) > 50 else ''}'")
+                                    if hasattr(part, 'inline_data') and part.inline_data:
+                                        part_info.append(f"inline_data(mime_type={part.inline_data.mime_type})")
+                                    logger.debug(f"  Part {i}: {', '.join(part_info) if part_info else 'no recognized content'}")
+
+                        # If there's a tool call, add it to the queue and continue
+                        if response.tool_call:
+                            await tool_queue.put(response.tool_call)
+                            continue  # Continue processing other responses while tool executes
+                        
+                        # Process server content (including audio) immediately
+                        await process_server_content(websocket, session, response.server_content)
+                        
+                    except Exception as e:
+                        logger.error(f"Error handling Gemini response: {e}")
+                        logger.error(f"Full traceback:\n{traceback.format_exc()}")
     finally:
         # Cancel and clean up tool processor
         if tool_processor and not tool_processor.done():
@@ -270,6 +320,17 @@ async def process_tool_queue(queue: asyncio.Queue, websocket: Any, session: Sess
 
 async def process_server_content(websocket: Any, session: SessionState, server_content: Any):
     """Process server content including audio and text."""
+    logger.debug(f"Session blocked ? {session.response_blocked}")
+    if hasattr(server_content, 'turn_complete') and server_content.turn_complete:
+        logger.debug("Turn complete detected")
+        await websocket.send(json.dumps({
+            "type": "turn_complete"
+        }))
+        session.received_model_response = False
+        session.is_receiving_response = False
+        # Reset the blocked flag for new user input
+        session.response_blocked = False
+    
     # Check for interruption first
     if hasattr(server_content, 'interrupted') and server_content.interrupted:
         logger.info("Interruption detected from Gemini")
@@ -280,30 +341,164 @@ async def process_server_content(websocket: Any, session: SessionState, server_c
             }
         }))
         session.is_receiving_response = False
+        session.response_blocked = False
         return
 
+    # Check if session is already blocked - if so, skip all processing
+    if session.response_blocked:
+        logger.debug("Skipping content processing - session is blocked")
+        return
+    
+    if hasattr(server_content, 'output_transcription') and server_content.output_transcription and server_content.output_transcription.text:
+        logger.debug(f"Processing output transcription: {server_content.output_transcription.text}")
+        
+        # Sanitize output transcription with Model Armor
+        sanitization_result = await model_armor_client.sanitize_model_response(server_content.output_transcription.text)
+        
+        if not sanitization_result['blocked']:
+            # Use original text (Model Armor doesn't modify content)
+            final_transcription = server_content.output_transcription.text
+            
+            # Log sanitization results
+            if sanitization_result['sanitized']:
+                logger.info(f"Output transcription passed Model Armor check (risk: {sanitization_result['risk_level']})")
+            else:
+                logger.warning("Model Armor sanitization failed for transcription, using original text")
+            
+            await websocket.send(json.dumps({
+                "type": "output_transcription",
+                "data": final_transcription
+            }))
+        else:
+            logger.warning(f"Output transcription blocked by Model Armor: {server_content.output_transcription.text[:50]}...")
+            
+            # Mark session as blocked to prevent subsequent audio output
+            session.response_blocked = True
+            
+            # Prepare detailed blocking message for transcription
+            block_details = model_armor_client.prepare_block_details(
+                sanitization_result,
+                "Audio transcription was blocked due to safety concerns.",
+                "output_transcription",
+                transcription_blocked=True
+            )
+            
+            # Raise exception to interrupt entire response processing
+            logger.info("Blocking audio output due to unsafe transcription")
+            
+            # Send blocked content message
+            await websocket.send(json.dumps({
+                "type": "blocked_content",
+                "data": block_details
+            }))
+            
+            logger.info("Session blocked - subsequent audio/text will be skipped")
+            return
+            
+    # Process input transcription (audio input from user)
+    if hasattr(server_content, 'input_transcription') and server_content.input_transcription and server_content.input_transcription.text:
+        logger.debug(f"Processing input transcription: {server_content.input_transcription.text}")
+        
+        # Sanitize user input transcription with Model Armor
+        sanitization_result = await model_armor_client.sanitize_user_prompt(server_content.input_transcription.text)
+        
+        if not sanitization_result['blocked']:
+            # If not blocked, send the transcription
+            await websocket.send(json.dumps({
+                "type": "input_transcription",
+                "data": server_content.input_transcription.text
+            }))
+        else:
+            # If blocked, log and notify client, and interrupt the session
+            logger.warning(f"Input transcription blocked by Model Armor: {server_content.input_transcription.text[:50]}...")
+            
+            # Mark session as blocked and stop generation
+            session.response_blocked = True
+            
+            # Prepare detailed blocking message
+            block_details = model_armor_client.prepare_block_details(
+                sanitization_result,
+                "Your audio input was blocked due to safety concerns. Please modify your request.",
+                "input_transcription",
+                user_input_blocked=True
+            )
+            
+            # Raise exception to interrupt entire response processing
+            logger.info("Interrupting generation due to blocked input transcription")
+            
+            # Send blocked content message
+            await websocket.send(json.dumps({
+                "type": "blocked_content",
+                "data": block_details
+            }))
+            
+            logger.info("Session blocked - subsequent audio/text will be skipped")
+            return
+
     if server_content.model_turn:
+        logger.debug(f"Processing model_turn with {len(server_content.model_turn.parts)} parts")
         session.received_model_response = True
         session.is_receiving_response = True
-        for part in server_content.model_turn.parts:
-            if part.inline_data:
+        for i, part in enumerate(server_content.model_turn.parts):
+            logger.debug(f"Part {i}: has inline_data={hasattr(part, 'inline_data') and part.inline_data is not None}, has text={hasattr(part, 'text') and part.text is not None}")
+            if hasattr(part, 'inline_data') and part.inline_data:
+                logger.debug(f"SENDING AUDIO: mime_type={part.inline_data.mime_type}, data_size={len(part.inline_data.data) if part.inline_data.data else 0}")
                 audio_base64 = base64.b64encode(part.inline_data.data).decode('utf-8')
                 await websocket.send(json.dumps({
                     "type": "audio",
                     "data": audio_base64
                 }))
-            elif part.text:
+            elif hasattr(part, 'text') and part.text:
+                logger.debug(f"Processing text response from Gemini: {part.text}")
+                
+                # Sanitize model response with Model Armor
+                sanitization_result = await model_armor_client.sanitize_model_response(part.text)
+                
+                if sanitization_result['blocked']:
+                    logger.warning(f"Model response blocked by Model Armor: {part.text[:50]}...")
+                    
+                    # Mark session as blocked to prevent audio output
+                    session.response_blocked = True
+                    
+                    # Prepare detailed blocking message
+                    block_details = model_armor_client.prepare_block_details(
+                        sanitization_result,
+                        "The model's response was blocked due to safety concerns.",
+                        "model_response",
+                        model_response_blocked=True
+                    )
+                    
+                    # Raise exception to interrupt entire response processing
+                    logger.info("Blocking model text response due to safety concerns")
+                    
+                    # Send blocked content message
+                    await websocket.send(json.dumps({
+                        "type": "blocked_content",
+                        "data": block_details
+                    }))
+                    
+                    logger.info("Session blocked - subsequent audio/text will be skipped")
+                    
+                    continue
+                
+                # Use original text (Model Armor doesn't modify content)
+                final_text = part.text
+                
+                # Log sanitization results
+                if sanitization_result['sanitized']:
+                    logger.info(f"Model response passed Model Armor check (risk: {sanitization_result['risk_level']})")
+                else:
+                    logger.warning("Model Armor sanitization failed, using original text")
+                
+                logger.debug(f"SENDING TEXT: {final_text}")
                 await websocket.send(json.dumps({
                     "type": "text",
-                    "data": part.text
+                    "data": final_text
                 }))
-    
-    if server_content.turn_complete:
-        await websocket.send(json.dumps({
-            "type": "turn_complete"
-        }))
-        session.received_model_response = False
-        session.is_receiving_response = False
+            else:
+                logger.warning(f"Part {i} has no recognized content: {part}")
+    else:
+        logger.debug("No model_turn in server_content")
 
 async def handle_client(websocket: Any) -> None:
     """Handles a new client connection."""

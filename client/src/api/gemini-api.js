@@ -19,6 +19,11 @@ export class GeminiAPI {
         this.endpoint = endpoint;
         this.ws = null;
         this.isSpeaking = false;
+        // Text chunk gathering
+        this.currentTextChunks = '';
+        this.currentTranscriptionChunks = '';
+        this.isGatheringText = false;
+        this.isGatheringTranscription = false;
         this.connect();
     }
 
@@ -28,11 +33,18 @@ export class GeminiAPI {
         this.onReady = () => {};
         this.onAudioData = () => {};
         this.onTextContent = () => {};
+        this.onTextChunk = () => {}; // New callback for individual chunks
+        this.onTextComplete = () => {}; // New callback for complete text
         this.onError = () => {};
         this.onTurnComplete = () => {};
         this.onFunctionCall = () => {};
         this.onFunctionResponse = () => {};
-        this.onInterrupted = () => {};  // New callback for interruption events
+        this.onInterrupted = () => {};
+        this.onInputTranscription = () => {}; 
+        this.onOutputTranscription = () => {};
+        this.onOutputTranscriptionChunk = () => {}; // New callback for transcription chunks
+        this.onOutputTranscriptionComplete = () => {}; // New callback for complete transcription
+        this.onBlockedContent = () => {};
         
         this.setupWebSocket();
     }
@@ -71,15 +83,46 @@ export class GeminiAPI {
                 if (response.type === 'interrupted') {
                     console.log('Response interrupted:', response.data);
                     this.isSpeaking = false;
+                    // Finalize any gathered text/transcription on interruption
+                    if (this.isGatheringText) {
+                        this.onTextComplete(this.currentTextChunks);
+                        this.isGatheringText = false;
+                        this.currentTextChunks = '';
+                    }
+                    if (this.isGatheringTranscription) {
+                        this.onOutputTranscriptionComplete(this.currentTranscriptionChunks);
+                        this.isGatheringTranscription = false;
+                        this.currentTranscriptionChunks = '';
+                    }
                     this.onInterrupted(response.data);
                 } else if (response.type === 'audio') {
                     console.log('Received audio data');
                     this.onAudioData(response.data);
                 } else if (response.type === 'text') {
                     console.log('Received text content:', response.data);
+                    // Handle text chunks
+                    if (!this.isGatheringText) {
+                        this.isGatheringText = true;
+                        this.currentTextChunks = '';
+                    }
+                    this.currentTextChunks += response.data;
+                    // Call both old callback for backward compatibility and new chunk callback
                     this.onTextContent(response.data);
+                    this.onTextChunk(response.data, this.currentTextChunks);
                 } else if (response.type === 'turn_complete') {
                     console.log('Turn complete');
+                    // Finalize text if we were gathering
+                    if (this.isGatheringText) {
+                        this.onTextComplete(this.currentTextChunks);
+                        this.isGatheringText = false;
+                        this.currentTextChunks = '';
+                    }
+                    // Finalize transcription if we were gathering
+                    if (this.isGatheringTranscription) {
+                        this.onOutputTranscriptionComplete(this.currentTranscriptionChunks);
+                        this.isGatheringTranscription = false;
+                        this.currentTranscriptionChunks = '';
+                    }
                     this.onTurnComplete();
                 } else if (response.type === 'function_call') {
                     console.log('Received function call:', response.data);
@@ -87,6 +130,23 @@ export class GeminiAPI {
                 } else if (response.type === 'function_response') {
                     console.log('Received function response:', response.data);
                     this.onFunctionResponse(response.data);
+                } else if (response.type === 'input_transcription') {
+                    console.log('Received input transcription:', response.data);
+                    this.onInputTranscription(response.data);
+                } else if (response.type === 'output_transcription') {
+                    console.log('Received output transcription:', response.data);
+                    // Handle transcription chunks
+                    if (!this.isGatheringTranscription) {
+                        this.isGatheringTranscription = true;
+                        this.currentTranscriptionChunks = '';
+                    }
+                    this.currentTranscriptionChunks += response.data;
+                    // Call both old callback for backward compatibility and new chunk callback
+                    this.onOutputTranscription(response.data);
+                    this.onOutputTranscriptionChunk(response.data, this.currentTranscriptionChunks);
+                } else if (response.type === 'blocked_content') {
+                    console.log('Content blocked by safety filters:', response.data);
+                    this.onBlockedContent(response.data);
                 } else {
                     console.log('Received unknown message type:', response);
                 }
