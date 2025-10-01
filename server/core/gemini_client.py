@@ -1,77 +1,84 @@
-# Copyright 2025 Google LLC
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-
 """
-Gemini client initialization and connection management
+Gemini client initialization and connection management for standard API
 """
 
 import logging
 import os
+from typing import Dict, Any, Optional
 from google import genai
-from config.config import MODEL, CONFIG, api_config, ConfigurationError
+from google.genai import types
+from google.genai.chats import Chat
+from config.config import api_config, ConfigurationError
+from .abstract_client import AbstractClient
+
 
 logger = logging.getLogger(__name__)
 
-async def create_gemini_session():
-    """Create and initialize the Gemini client and session"""
-    try:
-        # Initialize authentication
-        await api_config.initialize()
+class GeminiClient(AbstractClient):
+    """Gemini client for standard text API"""
+    
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
         
+    def initialize(self) -> None:
+        """Initialize the Gemini client and model"""
+        try:
+            if api_config.use_vertex:
+                # Vertex AI configuration
+                self.client = genai.Client(
+                    vertexai=True,
+                    project=api_config.gcp_project_id,
+                    location=api_config.gcp_location
+                )
+                logger.info(f"Initializing Vertex AI client with model: {api_config.model}")
+            else:
+                # Development endpoint configuration
+                self.client = genai.Client(api_key=api_config.api_key)
+                logger.info(f"Initializing development client with model: {api_config.model}")
+
+            self.set_model(api_config.model)
+            self.is_initialized = True
+            logger.info("Gemini client initialized successfully")
+            
+        except ConfigurationError as e:
+            logger.error(f"Configuration error while creating Gemini client: {str(e)}")
+            raise
+        except Exception as e:
+            logger.error(f"Unexpected error while creating Gemini client: {str(e)}")
+            raise
+    
+    def create_chat_session(self, session_id: str) -> Chat:
+        """Create a new chat session for a given session ID"""
+        if not self.is_ready():
+            raise RuntimeError("Gemini client not initialized")
+
+        history = [types.Content(role="user", parts=[types.Part(text=self.system_instructions)])]
+        chat_session = self.client.chats.create(model=self.model, history=history)
+        self.chat_sessions[session_id] = chat_session
+        logger.info(f"Created new chat session for session_id: {session_id}")
+        return chat_session
+    
+    def send_message(self, message, session_id = None):
+        if session_id is None:
+            raise ValueError("session_id must be provided to send a message")
+        chat_session: Chat = self.get_chat_session(session_id)
+        response = chat_session.send_message(message)
+        response_text = response.text if response and hasattr(response, 'text') else "No response text"
+        logger.info(f"Received response from Gemini: {response_text}")
+        return response_text
+
+    def get_available_models(self) -> list[str]:
+        """Get list of available models for this client"""
         if api_config.use_vertex:
-            # Vertex AI configuration
-            location = os.getenv('VERTEX_LOCATION', 'us-central1')
-            project_id = os.environ.get('PROJECT_ID')
-            
-            if not project_id:
-                raise ConfigurationError("PROJECT_ID is required for Vertex AI")
-            
-            logger.info(f"Initializing Vertex AI client with location: {location}, project: {project_id}")
-            
-            # Initialize Vertex AI client
-            client = genai.Client(
-                vertexai=True,
-                location=location,
-                project=project_id,
-                # http_options={'api_version': 'v1beta'}
-            )
-            logger.info(f"Vertex AI client initialized with client: {client}")
+            return [
+                'gemini-2.0-flash-exp',
+                'gemini-1.5-pro',
+                'gemini-1.5-flash'
+            ]
         else:
-            # Development endpoint configuration
-            logger.info("Initializing development endpoint client")
-            
-            # Initialize development client
-            client = genai.Client(
-                vertexai=False,
-                http_options={'api_version': 'v1alpha'},
-                api_key=api_config.api_key
-            )
-        logger.info(f"Gemini client initialized with model: {MODEL}")
-        
-        logger.debug(f"Using LiveConnectConfig with response_modalities: {CONFIG}")
-        
-        # Create the session
-        session = client.aio.live.connect(
-            model=MODEL,
-            config=CONFIG
-        )
-        
-        return session
-        
-    except ConfigurationError as e:
-        logger.error(f"Configuration error while creating Gemini session: {str(e)}")
-        raise
-    except Exception as e:
-        logger.error(f"Unexpected error while creating Gemini session: {str(e)}")
-        raise 
+            return [
+                'gemini-2.0-flash-exp',
+                'gemini-1.5-pro',
+                'gemini-1.5-flash',
+                'gemini-1.0-pro'
+            ]

@@ -21,6 +21,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Project Livewire</title>
+  
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  
   <link rel="stylesheet" href="styles/style.css">
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
@@ -31,7 +37,9 @@
 
 <body>
   <div class="container">
-    <h1>Project Livewire</h1>
+    <div class="onepoint-branding">
+      <img src="assets/onepoint.png" alt="OnePoint" class="onepoint-logo">
+    </div>
     <p>Speak into your microphone and optionally share your webcam or screen to engage in a multimedia conversation.</p>
   </div>
 
@@ -39,19 +47,18 @@
     <button id="micButton" disabled class="action-button">
       <span class="material-symbols-outlined">mic</span>
     </button>
-    <button id="webcamButton" class="action-button">
-      <span class="material-symbols-outlined">videocam</span>
-    </button>
-    <button id="screenButton" class="action-button">
-      <span class="material-symbols-outlined">present_to_all</span>
-    </button>
     <div class="text-input-container">
       <input type="text" id="textInput" placeholder="Type your message..." class="text-input">
       <button id="sendButton" class="action-button">
         <span class="material-symbols-outlined">send</span>
       </button>
-      <button id="interruptButton" class="action-button" style="display: none;">
-        <span class="material-symbols-outlined">cancel</span>
+      <label class="audio-toggle">
+        <input type="checkbox" id="enableAudio" checked>
+        <span class="checkmark"></span>
+        Audio Response
+      </label>
+      <button id="resetButton" class="action-button">
+        <span class="material-symbols-outlined">refresh</span>
       </button>
     </div>
   </div>
@@ -66,45 +73,51 @@
   <script src="https://cdn.jsdelivr.net/npm/eventemitter3@5.0.1/dist/eventemitter3.umd.min.js"></script>
 
   <script type="module">
-    import { AudioRecorder } from './src/audio/audio-recorder.js';
+    import { PushToTalkRecorder } from './src/audio/push-to-talk-recorder.js';
     import { AudioStreamer } from './src/audio/audio-streamer.js';
-    import { MediaHandler } from './src/media/media-handler.js';
     import { GeminiAPI } from './src/api/gemini-api.js';
     import { base64ToArrayBuffer } from './src/utils/utils.js';
 
     // Initialize components
     const output = document.getElementById('output');
-    const audioRecorder = new AudioRecorder();
     const audioContext = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
     const audioStreamer = new AudioStreamer(audioContext);
-    const mediaHandler = new MediaHandler();
+    const pushToTalkRecorder = new PushToTalkRecorder(audioContext);
     const wsEndpoint = 'ws://localhost:8081';
     const api = new GeminiAPI(wsEndpoint);
 
     let isRecording = false;
-    let hasShownSpeakingMessage = false;
-    let currentTurn = 0;
-    let lastAudioTurn = -1;
-    // Text handling state
-    let currentTextMessageElement = null;
-    let currentTranscriptionMessageElement = null;
 
-    // Initialize media handler
-    mediaHandler.initialize(document.getElementById('videoPreview'));
+    // Initialize push-to-talk recorder
+    pushToTalkRecorder.onRecordingStart = () => {
+      logMessage('🎤 Recording started...');
+      document.getElementById('micButton').innerHTML = '<span class="material-symbols-outlined">stop</span>';
+      document.getElementById('micButton').classList.add('recording');
+    };
+
+    pushToTalkRecorder.onRecordingStop = () => {
+      logMessage('🎤 Processing audio...');
+      document.getElementById('micButton').innerHTML = '<span class="material-symbols-outlined">mic</span>';
+      document.getElementById('micButton').classList.remove('recording');
+    };
+
+    pushToTalkRecorder.onAudioData = (base64Audio) => {
+      const enableAudio = document.getElementById('enableAudio').checked;
+      api.sendAudioMessage(base64Audio, enableAudio);
+    };
+
+    pushToTalkRecorder.onError = (error) => {
+      logMessage('❌ Recording error: ' + error, 'error');
+    };
 
     // Set up API handlers
     api.onReady = () => {
       document.getElementById('micButton').disabled = false;
+      logMessage('✅ Connected to AI assistant');
     };
 
     api.onAudioData = async (audioData) => {
       try {
-        if (!api.isSpeaking || lastAudioTurn !== currentTurn) {
-          // logMessage('Gemini: Speaking...');
-          api.isSpeaking = true;
-          lastAudioTurn = currentTurn;
-          document.getElementById('interruptButton').style.display = 'inline-block';
-        }
         const arrayBuffer = base64ToArrayBuffer(audioData);
         audioStreamer.addPCM16(new Uint8Array(arrayBuffer));
         audioStreamer.resume();
@@ -113,67 +126,20 @@
       }
     };
 
-    // Handle text chunks - show individual chunks as they arrive
-    api.onTextChunk = (chunk, fullText) => {
-      if (!currentTextMessageElement) {
-        // Create new message element for this text response
-        currentTextMessageElement = document.createElement('p');
-        currentTextMessageElement.className = 'gemini-message';
-        currentTextMessageElement.textContent = 'Gemini: ';
-        output.appendChild(currentTextMessageElement);
-      }
-      // Update with the full accumulated text
-      currentTextMessageElement.textContent = 'Gemini: ' + fullText;
-      output.scrollTop = output.scrollHeight;
-    };
-
-    // Handle complete text - final cleanup
-    api.onTextComplete = (fullText) => {
-      if (currentTextMessageElement) {
-        currentTextMessageElement.textContent = 'Gemini: ' + fullText;
-        currentTextMessageElement = null; // Reset for next message
-      }
-    };
-
-    // Keep the old onTextContent for backward compatibility (but don't display)
     api.onTextContent = (text) => {
-      // This is now handled by onTextChunk, but keeping for compatibility
-      // if (text.trim()) {
-      //   logMessage('Gemini: ' + text);
-      // }
+      if (text.trim()) {
+        logMessage('🤖 ' + text, 'ai-response');
+      }
     };
 
     api.onTurnComplete = () => {
-      // logMessage('Gemini: Finished speaking');
-      api.isSpeaking = false;  // Reset speaking state
       audioStreamer.complete();
-      document.getElementById('interruptButton').style.display = 'none';
-      
-      // Clear message element references when turn is complete
-      currentTextMessageElement = null;
-      currentTranscriptionMessageElement = null;
     };
 
-    // Add interruption handler
-    api.onInterrupted = (data) => {
-      // logMessage('Gemini: Response interrupted');
-      api.isSpeaking = false;
-      audioStreamer.stop();  // Stop current playback and clear queue
-      document.getElementById('interruptButton').style.display = 'none';
-
-      // Clear message element references when interrupted
-      currentTextMessageElement = null;
-      currentTranscriptionMessageElement = null;
-
-      // // Show visual feedback for interruption
-      // const messageElement = document.createElement('p');
-      // messageElement.className = 'interrupted-message';
-      // messageElement.textContent = 'Response interrupted by user input';
-      // output.appendChild(messageElement);
-      // output.scrollTop = output.scrollHeight;
+    api.onInputTranscription = (text) => {
+      logMessage('📝 You said: ' + text, 'user-transcription');
     };
 
-    // Add blocked content handler
     api.onBlockedContent = (data) => {
       console.log('Blocked content data:', data);
       let blockMessage = '';
@@ -182,168 +148,60 @@
         blockMessage = '🚫 Your message was blocked: ' + data.message;
       } else if (data.content_type === 'model_response') {
         blockMessage = '🚫 AI response was blocked: ' + data.message;
-      } else if (data.content_type === 'output_transcription') {
-        blockMessage = '🔊🚫 AI audio transcription was blocked: ' + data.message;
       } else if (data.content_type === 'input_transcription') {
         blockMessage = '🎤🚫 Your audio input was blocked: ' + data.message;
       } else {
         blockMessage = '🚫 Content blocked: ' + data.message;
       }
       
-      // Add additional details if available
       if (data.triggered_filters && data.triggered_filters.length > 0) {
         blockMessage += ` (Filters: ${data.triggered_filters.join(', ')})`;
       }
       
-      if (data.custom_message) {
-        blockMessage += ` - ${data.custom_message}`;
-      }
-      
-      // Log the blocked message with special styling
-      const messageElement = document.createElement('p');
-      messageElement.className = 'blocked-message';
-      messageElement.style.color = '#ff6b6b';
-      messageElement.style.backgroundColor = '#ffe0e0';
-      messageElement.style.padding = '8px';
-      messageElement.style.borderRadius = '4px';
-      messageElement.style.border = '1px solid #ffcccc';
-      messageElement.textContent = blockMessage;
-      
-      const output = document.getElementById('output');
-      output.appendChild(messageElement);
-      output.scrollTop = output.scrollHeight;
-      
-        // Stop any ongoing speech/generation if model response was blocked
-        if (data.content_type === 'model_response' || data.content_type === 'transcription') {
-          api.isSpeaking = false;
-          audioStreamer.stop();
-          document.getElementById('interruptButton').style.display = 'none';
-          // Clear message element references when blocked
-          currentTextMessageElement = null;
-          currentTranscriptionMessageElement = null;
-        }
-      };    // Add function call and response handlers
-    api.onFunctionCall = (data) => {
-      logMessage('Function: ' + data.name);
-      logMessage('Parameters: ' + JSON.stringify(data.args, null, 2));
+      logMessage(blockMessage, 'blocked');
     };
 
-    api.onFunctionResponse = (data) => {
-      logMessage('API Response: ' + JSON.stringify(data, null, 2));
+    api.onConversationReset = () => {
+      logMessage('🔄 Conversation reset', 'system');
     };
 
-    // Handle output transcription chunks - show as they arrive
-    api.onOutputTranscriptionChunk = (chunk, fullTranscription) => {
-      if (!currentTranscriptionMessageElement) {
-        // Create new message element for this transcription
-        currentTranscriptionMessageElement = document.createElement('p');
-        currentTranscriptionMessageElement.className = 'gemini-message transcription';
-        currentTranscriptionMessageElement.textContent = 'Gemini: ';
-        output.appendChild(currentTranscriptionMessageElement);
-      }
-      // Update with the full accumulated transcription
-      currentTranscriptionMessageElement.textContent = 'Gemini: ' + fullTranscription;
-      output.scrollTop = output.scrollHeight;
-    };
-
-    // Handle complete transcription - final cleanup
-    api.onOutputTranscriptionComplete = (fullTranscription) => {
-      if (currentTranscriptionMessageElement) {
-        currentTranscriptionMessageElement.textContent = 'Gemini: ' + fullTranscription;
-        currentTranscriptionMessageElement = null; // Reset for next message
-      }
-    };
-
-    // Keep the old onOutputTranscription for backward compatibility (but don't display)
-    api.onOutputTranscription = (text) => {
-      // This is now handled by onOutputTranscriptionChunk, but keeping for compatibility
-      // logMessage("Gemini: " + text, "transcription");
-    };
-
-    api.onInputTranscription = (text) => {
-      logMessage("You: " + text, "user-transcription");
+    api.onError = (error) => {
+      logMessage('❌ Error: ' + (error.message || error), 'error');
     };
 
     // UI Event Handlers
     async function startRecording() {
       try {
-        // If model is speaking, treat this as an interruption
-        if (api.isSpeaking) {
-          audioStreamer.stop();
-          api.isSpeaking = false;
-        }
-
         await audioContext.resume();
-        await audioRecorder.start();
-        hasShownSpeakingMessage = false;
-        currentTurn++;
-
-        audioRecorder.on('data', (base64Data) => {
-          if (!hasShownSpeakingMessage) {
-            logMessage('You: Speaking...');
-            hasShownSpeakingMessage = true;
-          }
-          api.sendAudioChunk(base64Data);
-        });
-
+        await pushToTalkRecorder.startRecording();
         isRecording = true;
-        document.getElementById('micButton').innerHTML =
-          '<span class="material-symbols-outlined">stop</span>';
       } catch (error) {
         console.error('Error starting recording:', error);
-        logMessage('Error: ' + error.message);
+        logMessage('❌ Error starting recording: ' + error.message, 'error');
       }
     }
 
     function stopRecording() {
-      audioRecorder.stop();
+      pushToTalkRecorder.stopRecording();
       isRecording = false;
-      hasShownSpeakingMessage = false;
-      document.getElementById('micButton').innerHTML =
-        '<span class="material-symbols-outlined">mic</span>';
-      logMessage('You: Recording stopped.');
-
-      // Stop video streams
-      mediaHandler.stopAll();
-      document.getElementById('webcamButton').innerHTML =
-        '<span class="material-symbols-outlined">videocam</span>';
-      document.getElementById('screenButton').innerHTML =
-        '<span class="material-symbols-outlined">present_to_all</span>';
-
-      api.sendEndMessage();
-      api.isSpeaking = false;
     }
 
     function logMessage(message, type = "") {
       const messageElement = document.createElement('p');
-
-      // Add specific styling based on message content
-      if (message.startsWith('Function:')) {
-        messageElement.className = 'function-name';
-      } else if (message.startsWith('Parameters:')) {
-        messageElement.className = 'function-params';
-      } else if (message.startsWith('API Response:')) {
-        messageElement.className = 'api-response';
-      } else if (message.startsWith('Gemini:')) {
-        messageElement.className = 'gemini-message';
-      } else if (message.startsWith('You:')) {
-        messageElement.className = 'user-message';
-      }
+      messageElement.className = `message ${type}`;
+      messageElement.textContent = message;
       
-      if (type === "user-transcription") {
-        // Display user audio transcription with special styling
-        messageElement.className = 'user-transcription';
-        messageElement.textContent = message;
-        output.appendChild(messageElement);
-        output.scrollTop = output.scrollHeight;
-      } else {
-        messageElement.textContent = message;
-        output.appendChild(messageElement);
-        output.scrollTop = output.scrollHeight;
-      }
+      // Add timestamp
+      const timestamp = new Date().toLocaleTimeString();
+      const timeElement = document.createElement('span');
+      timeElement.className = 'timestamp';
+      timeElement.textContent = ` [${timestamp}]`;
+      messageElement.appendChild(timeElement);
+      
+      output.appendChild(messageElement);
+      output.scrollTop = output.scrollHeight;
     }
 
-    // Add function to send text message
     function sendTextMessage() {
       const textInput = document.getElementById('textInput');
       const text = textInput.value.trim();
@@ -353,14 +211,28 @@
       textInput.value = '';
 
       // Log user message
-      logMessage('You: ' + text);
+      logMessage('👤 You: ' + text, 'user-message');
 
       // Send text message
-      api.sendTextMessage(text);
+      const enableAudio = document.getElementById('enableAudio').checked;
+      api.sendTextMessage(text, enableAudio);
+    }
+
+    function resetConversation() {
+      if (confirm('Reset the conversation? This will clear the chat history.')) {
+        api.resetConversation();
+        output.innerHTML = '';
+        logMessage('🔄 Conversation reset', 'system');
+      }
     }
 
     // Set up button click handlers
     document.getElementById('micButton').onclick = () => {
+      if (api.isProcessing) {
+        logMessage('⏳ Please wait for the current response to complete', 'warning');
+        return;
+      }
+      
       if (isRecording) {
         stopRecording();
       } else {
@@ -368,80 +240,28 @@
       }
     };
 
-    // Add send button handler
     document.getElementById('sendButton').onclick = sendTextMessage;
+    document.getElementById('resetButton').onclick = resetConversation;
 
     // Add keypress handler for text input
     document.getElementById('textInput').addEventListener('keypress', function (e) {
       if (e.key === 'Enter') {
+        if (api.isProcessing) {
+          logMessage('⏳ Please wait for the current response to complete', 'warning');
+          return;
+        }
         sendTextMessage();
       }
     });
 
-    document.getElementById('webcamButton').onclick = async () => {
-      if (mediaHandler.isWebcamActive) {
-        mediaHandler.stopAll();
-        document.getElementById('webcamButton').innerHTML =
-          '<span class="material-symbols-outlined">videocam</span>';
-      } else {
-        const success = await mediaHandler.startWebcam();
-        if (success) {
-          document.getElementById('webcamButton').innerHTML =
-            '<span class="material-symbols-outlined">videocam_off</span>';
-          mediaHandler.startFrameCapture((base64Image) => {
-            api.sendImage(base64Image);
-          });
-        }
-      }
-    };
+    // Cleanup on page unload
+    window.addEventListener('beforeunload', () => {
+      pushToTalkRecorder.cleanup();
+      audioStreamer.stop();
+    });
 
-    document.getElementById('screenButton').onclick = async () => {
-      if (mediaHandler.isScreenActive) {
-        mediaHandler.stopAll();
-        document.getElementById('screenButton').innerHTML =
-          '<span class="material-symbols-outlined">present_to_all</span>';
-      } else {
-        const success = await mediaHandler.startScreenShare();
-        if (success) {
-          document.getElementById('screenButton').innerHTML =
-            '<span class="material-symbols-outlined">cancel_presentation</span>';
-          mediaHandler.startFrameCapture((base64Image) => {
-            api.sendImage(base64Image);
-          });
-        }
-      }
-    };
-
-    // Add CSS for interrupted message and transcription styling
-    const style = document.createElement('style');
-    style.textContent = `
-      .interrupted-message {
-        color: #ff6b6b;
-        font-style: italic;
-        margin: 4px 0;
-        padding: 4px 8px;
-        border-left: 3px solid #ff6b6b;
-        background-color: rgba(255, 107, 107, 0.1);
-      }
-      
-      .gemini-message.transcription {
-        font-style: italic;
-        opacity: 0.8;
-        border-left: 2px solid #4CAF50;
-        padding-left: 8px;
-        margin: 2px 0;
-      }
-      
-      .user-transcription {
-        font-style: italic;
-        opacity: 0.7;
-        color: #666;
-        border-left: 2px solid #2196F3;
-        padding-left: 8px;
-        margin: 2px 0;
-      }
-    `;
-    document.head.appendChild(style);
+    // Initial message
+    logMessage('🚀 Welcome to Project Livewire! Type a message or hold the microphone button to speak.', 'system');
   </script>
 </body>
 

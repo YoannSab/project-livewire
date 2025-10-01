@@ -1,17 +1,3 @@
-# Copyright 2025 Google LLC
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-
 """
 Configuration for Vertex AI Gemini Multimodal Live Proxy Server
 """
@@ -20,105 +6,60 @@ import os
 import logging
 from typing import Optional
 from dotenv import load_dotenv
-from google.cloud import secretmanager
-from google.genai import types
+from enum import Enum
 
 logger = logging.getLogger(__name__)
 
 # Load environment variables
 load_dotenv()
 
+class ClientType(Enum):
+    GEMINI = "gemini"
+    OPENAI = "openai"
+
 class ConfigurationError(Exception):
-    """Custom exception for configuration errors."""
+    """Custom exception for configuration errors"""
     pass
 
-def get_secret(secret_id: str) -> str:
-    """Get secret from Secret Manager."""
-    client = secretmanager.SecretManagerServiceClient()
-    project_id = os.environ.get('PROJECT_ID')
-    
-    if not project_id:
-        raise ConfigurationError("PROJECT_ID environment variable is not set")
-    
-    name = f"projects/{project_id}/secrets/{secret_id}/versions/latest"
-    
-    try:
-        response = client.access_secret_version(request={"name": name})
-        return response.payload.data.decode("UTF-8")
-    except Exception as e:
-        raise
+class ApiConfig():
+    """Configuration for API access"""
 
-
-class ApiConfig:
-    """API configuration handler."""
-    
     def __init__(self):
-        # Determine if using Vertex AI
-        self.use_vertex = os.getenv('VERTEX_API', 'false').lower() == 'true'
+        self.client_type: Optional[ClientType] = ClientType(os.getenv('AI_CLIENT_TYPE', 'gemini').lower())
         
-        self.api_key: Optional[str] = None
-        
-        logger.info(f"Initialized API configuration with Vertex AI: {self.use_vertex}")
-    
-    async def initialize(self):
-        """Initialize API credentials."""
-        try:
-            # Always try to get OpenWeather API key regardless of endpoint
-            self.weather_api_key = get_secret('OPENWEATHER_API_KEY')
-        except Exception as e:
-            logger.warning(f"Failed to get OpenWeather API key from Secret Manager: {e}")
-            self.weather_api_key = os.getenv('OPENWEATHER_API_KEY')
-            # if not self.weather_api_key:
-            #     raise ConfigurationError("OpenWeather API key not available")
+        self.use_vertex: bool = os.getenv('USE_VERTEX', 'false').lower() == 'true'
+        self.gcp_project_id: Optional[str] = os.getenv('GCP_PROJECT_ID')
+        self.gcp_location: Optional[str] = os.getenv('GCP_LOCATION', 'us-central1')
+        self.gemini_api_key: Optional[str] = os.getenv('GEMINI_API_KEY')
+        self.gemini_model: Optional[str] = os.getenv('GEMINI_MODEL')
 
-        if not self.use_vertex:
-            try:
-                self.api_key = get_secret('GOOGLE_API_KEY')
-            except Exception as e:
-                logger.warning(f"Failed to get API key from Secret Manager: {e}")
-                self.api_key = os.getenv('GOOGLE_API_KEY')
-                if not self.api_key:
-                    raise ConfigurationError("No API key available from Secret Manager or environment")
+        self.openai_api_key: Optional[str] = os.getenv('OPENAI_API_KEY')
+        self.openai_base_url: Optional[str] = os.getenv('OPENAI_BASE_URL')
+        self.openai_model: Optional[str] = os.getenv('OPENAI_MODEL')
 
-# Initialize API configuration
+        self.instructions_file: Optional[str] = os.getenv('INSTRUCTIONS_FILE')
+
+        self.model_armor_enabled: bool = os.getenv('MODEL_ARMOR_ENABLED', 'false').lower() == 'true'
+        self.model_armor_location: Optional[str] = os.getenv('MODEL_ARMOR_LOCATION')
+        self.model_armor_template_id: Optional[str] = os.getenv('MODEL_ARMOR_TEMPLATE_ID')
+
+        self.model = self.gemini_model if self.client_type == ClientType.GEMINI else self.openai_model
+        self.api_key = self.gemini_api_key if self.client_type == ClientType.GEMINI else self.openai_api_key
+
+    def validate(self) -> None:
+        """Validate configuration"""
+        if self.client_type == ClientType.GEMINI:
+            if self.use_vertex and (not self.gcp_project_id or not self.gcp_location):
+                raise ConfigurationError("GCP_PROJECT_ID and GCP_LOCATION must be set when using Vertex AI")
+            if not self.use_vertex and not self.gemini_api_key:
+                raise ConfigurationError("API_KEY must be set for Gemini client when not using Vertex AI")
+        elif self.client_type == ClientType.OPENAI:
+            if not self.openai_api_key:
+                raise ConfigurationError("API_KEY must be set for OpenAI client")
+        else:
+            raise ConfigurationError(f"Unsupported client type: {self.client_type}")
+        if self.model_armor_enabled and (not self.model_armor_location or not self.model_armor_template_id):
+            raise ConfigurationError("MODEL_ARMOR_LOCATION and MODEL_ARMOR_TEMPLATE_ID must be set if MODEL_ARMOR_ENABLED is true")
+
 api_config = ApiConfig()
-
-# Model configuration
-if api_config.use_vertex:
-    MODEL = os.getenv('MODEL_VERTEX_API', 'gemini-2.0-flash-exp')
-    VOICE = os.getenv('VOICE_VERTEX_API', 'Aoede')
-else:
-    MODEL = os.getenv('MODEL_DEV_API', 'models/gemini-2.0-flash-exp')
-    VOICE = os.getenv('VOICE_DEV_API', 'Puck')
-
-# Cloud Function URLs with validation
-CLOUD_FUNCTIONS = {
-    "get_weather": os.getenv('WEATHER_FUNCTION_URL'),
-    "get_weather_forecast": os.getenv('FORECAST_FUNCTION_URL'),
-    "get_next_appointment": os.getenv('CALENDAR_FUNCTION_URL'),
-    "get_past_appointments": os.getenv('PAST_APPOINTMENTS_FUNCTION_URL'),
-}
-
-# Validate Cloud Function URLs
-for name, url in CLOUD_FUNCTIONS.items():
-    if not url:
-        logger.warning(f"Missing URL for cloud function: {name}")
-    elif not url.startswith('https://'):
-        logger.warning(f"Invalid URL format for {name}: {url}")
-
-# Load system instructions
-try:
-    with open('config/system-instructions.txt', 'r') as f:
-        SYSTEM_INSTRUCTIONS = f.read()
-except Exception as e:
-    logger.error(f"Failed to load system instructions: {e}")
-    SYSTEM_INSTRUCTIONS = ""
-
-logger.info(f"System instructions: {SYSTEM_INSTRUCTIONS}")
-
-CONFIG = types.LiveConnectConfig(
-    response_modalities=["AUDIO"],
-    system_instruction=SYSTEM_INSTRUCTIONS,
-    output_audio_transcription=types.AudioTranscriptionConfig(),
-    input_audio_transcription=types.AudioTranscriptionConfig()
-)
+api_config.validate()
