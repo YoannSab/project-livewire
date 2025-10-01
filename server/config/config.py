@@ -34,7 +34,8 @@ class ApiConfig():
         self.gemini_model: Optional[str] = os.getenv('GEMINI_MODEL')
 
         self.openai_api_key: Optional[str] = os.getenv('OPENAI_API_KEY')
-        self.openai_base_url: Optional[str] = os.getenv('OPENAI_BASE_URL')
+        self.azure_openai_base_url: Optional[str] = os.getenv('AZURE_OPENAI_BASE_URL')
+        self.azure_open_api_version: Optional[str] = os.getenv('AZURE_OPENAI_API_VERSION')
         self.openai_model: Optional[str] = os.getenv('OPENAI_MODEL')
 
         self.instructions_file: Optional[str] = os.getenv('INSTRUCTIONS_FILE')
@@ -56,6 +57,8 @@ class ApiConfig():
         elif self.client_type == ClientType.OPENAI:
             if not self.openai_api_key:
                 raise ConfigurationError("API_KEY must be set for OpenAI client")
+            if self.azure_openai_base_url and not self.azure_open_api_version:
+                raise ConfigurationError("AZURE_OPENAI_API_VERSION must be set when using AZURE_OPENAI_BASE_URL")
         else:
             raise ConfigurationError(f"Unsupported client type: {self.client_type}")
         if self.model_armor_enabled and (not self.model_armor_location or not self.model_armor_template_id):

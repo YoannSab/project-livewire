@@ -3,8 +3,8 @@ Client manager
 """
 
 import logging
-from typing import Dict, Optional, Any
-from .abstract_client import AbstractClient
+from typing import Dict, Optional
+from .langchain_client import LangChainClient
 from config.config import ClientType
 
 logger = logging.getLogger(__name__)
@@ -13,14 +13,14 @@ class ClientManager:
     """Singleton manager for AI clients - one client instance per type"""
     
     _instance = None
-    _clients: Dict[str, AbstractClient] = {}
+    _clients: Dict[str, LangChainClient] = {}
     
     def __new__(cls):
         if cls._instance is None:
             cls._instance = super().__new__(cls)
         return cls._instance
 
-    def get_client(self, client_type: ClientType) -> Optional[AbstractClient]:
+    def get_client(self, client_type: ClientType) -> Optional[LangChainClient]:
         """Get or create a client instance (singleton per type)"""
         
         if client_type in self._clients:
@@ -45,7 +45,7 @@ class ClientManager:
                     logger.info(f"Created singleton {client_type} client")
                     return client
                 except ImportError:
-                    logger.warning("OpenAI client requested but openai package not installed")
+                    logger.warning("OpenAI client requested but langchain-openai package not installed")
                     return None
             
             else:
