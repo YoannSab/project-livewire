@@ -1,21 +1,23 @@
-FROM python:3.11-slim
+# Dockerfile pour le serveur Python
+FROM python:3.13-slim
 
+# Définir le répertoire de travail
 WORKDIR /app
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    build-essential \
-    && rm -rf /var/lib/apt/lists/*
-
-# Copy requirements first for better caching
+# Copier les fichiers de requirements
 COPY requirements.txt .
+
+# Installer les dépendances Python
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy the rest of the application
+# Copier tout le code du serveur
 COPY . .
 
-# Expose the port the app runs on
+# Exposer le port 8081 (port du WebSocket)
 EXPOSE 8081
 
-# Command to run the application
-CMD ["python", "server.py"] 
+# Variables d'environnement par défaut
+ENV LOG_LEVEL=INFO
+
+# Commande pour démarrer le serveur
+CMD ["python", "server.py"]

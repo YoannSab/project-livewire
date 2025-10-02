@@ -21,48 +21,75 @@ class ConfigurationError(Exception):
     """Custom exception for configuration errors"""
     pass
 
-class ApiConfig():
+class ApiConfig:
     """Configuration for API access"""
+    
+    # Client configuration
+    CLIENT_TYPE: ClientType = ClientType(os.getenv('AI_CLIENT_TYPE', 'gemini').lower())
+    
+    # Vertex AI / GCP configuration
+    USE_VERTEX: bool = os.getenv('USE_VERTEX', 'false').lower() == 'true'
+    GCP_PROJECT_ID: Optional[str] = os.getenv('GCP_PROJECT_ID')
+    GCP_LOCATION: Optional[str] = os.getenv('GCP_LOCATION', 'us-central1')
+    
+    # Gemini configuration
+    GEMINI_API_KEY: Optional[str] = os.getenv('GEMINI_API_KEY')
+    GEMINI_MODEL: Optional[str] = os.getenv('GEMINI_MODEL')
+    
+    # OpenAI configuration
+    OPENAI_API_KEY: Optional[str] = os.getenv('OPENAI_API_KEY')
+    AZURE_OPENAI_BASE_URL: Optional[str] = os.getenv('AZURE_OPENAI_BASE_URL')
+    AZURE_OPEN_API_VERSION: Optional[str] = os.getenv('AZURE_OPENAI_API_VERSION')
+    OPENAI_MODEL: Optional[str] = os.getenv('OPENAI_MODEL')
+    
+    # Instructions file
+    INSTRUCTIONS_FILE: Optional[str] = os.getenv('INSTRUCTIONS_FILE')
+    
+    # Model Armor configuration
+    MODEL_ARMOR_ENABLED: bool = os.getenv('MODEL_ARMOR_ENABLED', 'false').lower() == 'true'
+    MODEL_ARMOR_LOCATION: Optional[str] = os.getenv('MODEL_ARMOR_LOCATION')
+    MODEL_ARMOR_TEMPLATE_ID: Optional[str] = os.getenv('MODEL_ARMOR_TEMPLATE_ID')
+    
+    # Streaming configuration
+    STREAMING_ENABLED: bool = os.getenv('STREAMING_ENABLED', 'false').lower() == 'true'
+    
+    # Computed properties
+    MODEL: Optional[str] = GEMINI_MODEL if CLIENT_TYPE == ClientType.GEMINI else OPENAI_MODEL
+    API_KEY: Optional[str] = GEMINI_API_KEY if CLIENT_TYPE == ClientType.GEMINI else OPENAI_API_KEY
 
-    def __init__(self):
-        self.client_type: Optional[ClientType] = ClientType(os.getenv('AI_CLIENT_TYPE', 'gemini').lower())
-        
-        self.use_vertex: bool = os.getenv('USE_VERTEX', 'false').lower() == 'true'
-        self.gcp_project_id: Optional[str] = os.getenv('GCP_PROJECT_ID')
-        self.gcp_location: Optional[str] = os.getenv('GCP_LOCATION', 'us-central1')
-        self.gemini_api_key: Optional[str] = os.getenv('GEMINI_API_KEY')
-        self.gemini_model: Optional[str] = os.getenv('GEMINI_MODEL')
-
-        self.openai_api_key: Optional[str] = os.getenv('OPENAI_API_KEY')
-        self.azure_openai_base_url: Optional[str] = os.getenv('AZURE_OPENAI_BASE_URL')
-        self.azure_open_api_version: Optional[str] = os.getenv('AZURE_OPENAI_API_VERSION')
-        self.openai_model: Optional[str] = os.getenv('OPENAI_MODEL')
-
-        self.instructions_file: Optional[str] = os.getenv('INSTRUCTIONS_FILE')
-
-        self.model_armor_enabled: bool = os.getenv('MODEL_ARMOR_ENABLED', 'false').lower() == 'true'
-        self.model_armor_location: Optional[str] = os.getenv('MODEL_ARMOR_LOCATION')
-        self.model_armor_template_id: Optional[str] = os.getenv('MODEL_ARMOR_TEMPLATE_ID')
-
-        self.model = self.gemini_model if self.client_type == ClientType.GEMINI else self.openai_model
-        self.api_key = self.gemini_api_key if self.client_type == ClientType.GEMINI else self.openai_api_key
-
-    def validate(self) -> None:
+    @staticmethod
+    def validate() -> None:
         """Validate configuration"""
-        if self.client_type == ClientType.GEMINI:
-            if self.use_vertex and (not self.gcp_project_id or not self.gcp_location):
+        if ApiConfig.CLIENT_TYPE == ClientType.GEMINI:
+            if ApiConfig.USE_VERTEX and (not ApiConfig.GCP_PROJECT_ID or not ApiConfig.GCP_LOCATION):
                 raise ConfigurationError("GCP_PROJECT_ID and GCP_LOCATION must be set when using Vertex AI")
-            if not self.use_vertex and not self.gemini_api_key:
+            if not ApiConfig.USE_VERTEX and not ApiConfig.GEMINI_API_KEY:
                 raise ConfigurationError("API_KEY must be set for Gemini client when not using Vertex AI")
-        elif self.client_type == ClientType.OPENAI:
-            if not self.openai_api_key:
+        elif ApiConfig.CLIENT_TYPE == ClientType.OPENAI:
+            if not ApiConfig.OPENAI_API_KEY:
                 raise ConfigurationError("API_KEY must be set for OpenAI client")
-            if self.azure_openai_base_url and not self.azure_open_api_version:
+            if ApiConfig.AZURE_OPENAI_BASE_URL and not ApiConfig.AZURE_OPEN_API_VERSION:
                 raise ConfigurationError("AZURE_OPENAI_API_VERSION must be set when using AZURE_OPENAI_BASE_URL")
         else:
-            raise ConfigurationError(f"Unsupported client type: {self.client_type}")
-        if self.model_armor_enabled and (not self.model_armor_location or not self.model_armor_template_id):
+            raise ConfigurationError(f"Unsupported client type: {ApiConfig.CLIENT_TYPE}")
+        if ApiConfig.MODEL_ARMOR_ENABLED and (not ApiConfig.MODEL_ARMOR_LOCATION or not ApiConfig.MODEL_ARMOR_TEMPLATE_ID):
             raise ConfigurationError("MODEL_ARMOR_LOCATION and MODEL_ARMOR_TEMPLATE_ID must be set if MODEL_ARMOR_ENABLED is true")
 
-api_config = ApiConfig()
-api_config.validate()
+        if ApiConfig.STREAMING_ENABLED and ApiConfig.MODEL_ARMOR_ENABLED:
+            raise ConfigurationError("STREAMING_ENABLED cannot be true when MODEL_ARMOR_ENABLED is true")
+
+class ToolConfig:
+    """Configuration for tools"""
+    
+    TOOL_ENABLED: bool = os.getenv('TOOL_ENABLED', 'false').lower() == 'true'
+    BRAVE_SEARCH_API_KEY: Optional[str] = os.getenv('BRAVE_SEARCH_API_KEY')
+
+    @staticmethod
+    def validate() -> None:
+        """Validate tool configuration"""
+        if ToolConfig.TOOL_ENABLED and not ToolConfig.BRAVE_SEARCH_API_KEY:
+            raise ConfigurationError("BRAVE_SEARCH_API_KEY must be set if TOOL_ENABLED is true")
+
+# Validate configurations
+ApiConfig.validate()
+ToolConfig.validate()

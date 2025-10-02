@@ -13,3 +13,5 @@ google-cloud-texttospeech
 langchain-core
 langchain-openai
 langchain-google-genai
+langchain-google-vertexai
+langchain-community

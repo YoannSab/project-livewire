@@ -79,7 +79,7 @@
     import { AudioRecorder } from './src/audio/audio-recorder.js';
     import { AudioStreamer } from './src/audio/audio-streamer.js';
     import { MediaHandler } from './src/media/media-handler.js';
-    import { GeminiAPI } from './src/api/gemini-api.js';
+    import { AIModelAPI } from './src/api/gemini-api.js';
     import { base64ToArrayBuffer } from './src/utils/utils.js';
 
     // Check if device is mobile first
@@ -94,7 +94,7 @@
     const audioStreamer = new AudioStreamer(audioContext);
     const mediaHandler = new MediaHandler();
     const wsEndpoint = 'ws://localhost:8081';
-    const api = new GeminiAPI(wsEndpoint);
+    const api = new AIModelAPI(wsEndpoint);
 
     let isStarted = false;
     let isRecording = false;

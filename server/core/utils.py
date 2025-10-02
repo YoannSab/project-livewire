@@ -1,6 +1,6 @@
 import re
 
-def remove_markdown(text: str) -> str:
+def cleanup_text(text: str) -> str:
     # Remove images: ![alt](url)
     text = re.sub(r'!\[.*?\]\(.*?\)', '', text)
 
@@ -25,5 +25,9 @@ def remove_markdown(text: str) -> str:
 
     # Remove unordered list markers: -, *, +
     text = re.sub(r'^\s*([-*+]|\d+\.)\s+', '', text, flags=re.MULTILINE)
+
+    # Remove emoticons and emojis
+    text = re.sub(r'[:;=8]-?[)(\]D/\\OpP]', '', text)  # ASCII emoticons
+    text = re.sub(r'[\U0001F600-\U0001F64F\U0001F300-\U0001F5FF\U0001F680-\U0001F6FF\U0001F1E0-\U0001F1FF\U00002600-\U000027BF]', '', text)  # Unicode emojis
 
     return text.strip()

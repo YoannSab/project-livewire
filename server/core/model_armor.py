@@ -7,7 +7,7 @@ import logging
 from typing import Optional, Dict, Any
 from google.api_core.client_options import ClientOptions
 from google.cloud import modelarmor_v1
-from config.config import api_config
+from config.config import ApiConfig
 
 logger = logging.getLogger(__name__)
 
@@ -16,11 +16,11 @@ class ModelArmorClient:
     """Client for Model Armor sanitization."""
     
     def __init__(self):
-        self.model_armor_enabled = api_config.model_armor_enabled
-        self.project_id = api_config.gcp_project_id
-        self.location_id = api_config.model_armor_location
-        self.template_id = api_config.model_armor_template_id
-        self.enabled = api_config.model_armor_enabled
+        self.model_armor_enabled = ApiConfig.MODEL_ARMOR_ENABLED
+        self.project_id = ApiConfig.GCP_PROJECT_ID
+        self.location_id = ApiConfig.MODEL_ARMOR_LOCATION
+        self.template_id = ApiConfig.MODEL_ARMOR_TEMPLATE_ID
+        self.enabled = ApiConfig.MODEL_ARMOR_ENABLED
 
         self.client: Optional[modelarmor_v1.ModelArmorClient] = None
         

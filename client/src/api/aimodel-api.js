@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-export class GeminiAPI {
+export class AIModelAPI {
     constructor(endpoint = null) {
         this.endpoint = endpoint;
         this.ws = null;
@@ -23,16 +23,21 @@ export class GeminiAPI {
     }
 
     connect() {
-        console.log('Initializing GeminiAPI with endpoint:', this.endpoint);
+        console.log('Initializing AIModelAPI with endpoint:', this.endpoint);
         this.ws = new WebSocket(this.endpoint);
         this.onReady = () => {};
         this.onAudioData = () => {};
+        this.onAudioChunk = () => {};
+        this.onAudioComplete = () => {};
         this.onTextContent = () => {};
+        this.onTextChunk = () => {};
         this.onError = () => {};
         this.onTurnComplete = () => {};
         this.onInputTranscription = () => {}; 
         this.onBlockedContent = () => {};
         this.onConversationReset = () => {};
+        this.onModelSwitched = () => {};
+        this.onConfigReceived = () => {};
         
         this.setupWebSocket();
     }
@@ -56,39 +61,67 @@ export class GeminiAPI {
                 
                 console.log('WebSocket Response:', response);
 
-                if (response.type === 'error') {
-                    console.error('Server error:', response.data);
-                    this.onError(response.data);
-                    return;
-                }
-
                 if (response.ready) {
                     console.log('Received ready signal from server');
+                    // Check if config is included in the ready message
+                    if (response.config) {
+                        console.log('Received server config:', response.config);
+                        this.onConfigReceived(response.config);
+                    }
                     this.onReady();
                     return;
                 }
 
-                if (response.type === 'audio') {
-                    console.log('Received audio data');
-                    this.onAudioData(response.data);
-                } else if (response.type === 'text') {
-                    console.log('Received text content:', response.data);
-                    this.onTextContent(response.data);
-                } else if (response.type === 'turn_complete') {
-                    console.log('Turn complete');
-                    this.isProcessing = false;
-                    this.onTurnComplete();
-                } else if (response.type === 'input_transcription') {
-                    console.log('Received input transcription:', response.data);
-                    this.onInputTranscription(response.data);
-                } else if (response.type === 'blocked_content') {
-                    console.log('Content blocked by safety filters:', response.data);
-                    this.onBlockedContent(response.data);
-                } else if (response.type === 'conversation_reset') {
-                    console.log('Conversation reset confirmed');
-                    this.onConversationReset();
-                } else {
-                    console.log('Received unknown message type:', response);
+                switch (response.type) {
+                    case 'error':
+                        console.error('Server error:', response.data);
+                        this.onError(response.data);
+                        this.isProcessing = false;
+                        break;
+                    case 'audio':
+                        console.log('Received audio data');
+                        this.onAudioData(response.data);
+                        break;
+                    case 'audio_chunk':
+                        console.log('Received streaming audio chunk');
+                        this.onAudioChunk(response.data);
+                        break;
+                    case 'audio_complete':
+                        console.log('Streaming audio complete');
+                        this.onAudioComplete();
+                        break;
+                    case 'text_chunk':
+                        console.log('Received text chunk:', response.data);
+                        this.onTextChunk(response.data);
+                        break;
+                    case 'text':
+                        console.log('Received text content:', response.data);
+                        this.onTextContent(response.data);
+                        break;
+                    case 'turn_complete':
+                        console.log('Turn complete');
+                        this.isProcessing = false;
+                        this.onTurnComplete();
+                        break;
+                    case 'input_transcription':
+                        console.log('Received input transcription:', response.data);
+                        this.onInputTranscription(response.data);
+                        break;
+                    case 'blocked_content':
+                        console.log('Content blocked by safety filters:', response.data);
+                        this.onBlockedContent(response.data);
+                        break;
+                    case 'conversation_reset':
+                        console.log('Conversation reset confirmed');
+                        this.onConversationReset();
+                        break;
+                    case 'model_switched':
+                        console.log('Model switched:', response.data);
+                        this.onModelSwitched(response.data);
+                        break;
+                    default:
+                        console.log('Received unknown message type:', response);
+                        break;
                 }
             } catch (error) {
                 console.error('Error parsing response:', error);
@@ -127,23 +160,27 @@ export class GeminiAPI {
         };
     }
 
-    sendAudioMessage(base64Audio, enableAudio = true) {
+    sendAudioMessage(base64Audio, enableAudio = true, modelArmorEnabled = false, streamingEnabled = true) {
         console.log('Sending audio message...');
         this.isProcessing = true;
         this.sendMessage({
             type: 'audio',
             data: base64Audio,
-            enable_audio: enableAudio
+            enable_audio: enableAudio,
+            model_armor_enabled: modelArmorEnabled,
+            streaming_enabled: streamingEnabled
         });
     }
 
-    sendTextMessage(text, enableAudio = false) {
+    sendTextMessage(text, enableAudio = false, modelArmorEnabled = false, streamingEnabled = true) {
         console.log('Sending text message');
         this.isProcessing = true;
         this.sendMessage({
             type: 'text',
             data: text,
-            enable_audio: enableAudio
+            enable_audio: enableAudio,
+            model_armor_enabled: modelArmorEnabled,
+            streaming_enabled: streamingEnabled
         });
     }
 
@@ -151,6 +188,14 @@ export class GeminiAPI {
         console.log('Resetting conversation');
         this.sendMessage({
             type: 'reset'
+        });
+    }
+
+    switchModel(modelType) {
+        console.log('Switching model to:', modelType);
+        this.sendMessage({
+            type: 'switch_model',
+            model_type: modelType
         });
     }
 

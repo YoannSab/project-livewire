@@ -1,137 +1,485 @@
-# Project Livewire 
+# POC IA
 
-**Talk to AI like never before! Project Livewire is a real-time, multimodal chat application showcasing the power of Google's Gemini 2.0 Flash (experimental) Live API.**
+## 📋 Vue d'ensemble
 
-Think "Star Trek computer" interaction – speak naturally, show your webcam, share your screen, and get instant, streamed audio responses. Livewire brings this futuristic experience to your devices today.
+**POC IA** est un fork (largement modifié) de Project-Livewire de Google.
+C'est une petite application web interactive de conversation multimodale en temps réel avec l'intelligence artificielle. L'application permet aux utilisateurs d'interagir avec des modèles d'IA avancés (Gemini, OpenAI) via **texte, audio et vidéo** dans une interface web moderne et responsive.
 
-This project builds upon the concepts from the [Gemini Multimodal Live API Developer Guide](https://github.com/heiko-hotz/gemini-multimodal-live-dev-guide) with a focus on a more production-ready setup and enhanced features.
+### 🌟 Fonctionnalités principales
 
-## ✨ Key Features
+- **💬 Chat multimodal** : Interaction par texte, audio et vidéo
+- **🎤 Reconnaissance vocale** : Transcription automatique de la parole en texte
+- **🔊 Synthèse vocale** : Réponses audio en temps réel ou streamées
+- **🌊 Streaming en temps réel** : Réponses progressives pour une expérience fluide
+- **🛡️ Model Armor** : Filtrage et sécurité du contenu avec Google Model Armor
+- **📱 Interface responsive** : Compatible desktop et mobile
+- **🔧 Architecture modulaire** : Serveur WebSocket et client web séparés
 
-*   **🎤 Real-time Voice:** Natural, low-latency voice conversations.
-*   **👁️ Multimodal Input:** Combines voice, text, webcam video, and screen sharing.
-*   **🔊 Streamed Audio Output:** Hear responses instantly as they are generated.
-*   **↩️ Interruptible:** Talk over the AI, just like a real conversation.
-*   **🛠️ Integrated Tools:** Ask about the weather or check your calendar (via Cloud Functions).
-*   **📱 Responsive UI:** Includes both a development interface and a mobile-optimized view.
-*   **☁️ Cloud Ready:** Designed for easy deployment to Google Cloud Run.
+## 🏗️ Architecture
 
-<!-- Optional: Add a GIF/Video Demo Here -->
-<!-- ![Demo GIF](assets/livewire-demo.gif) -->
+```
+poc-ia/
+├── client/                    # Interface utilisateur web
+│   ├── index.html            # Interface desktop
+│   ├── mobile.html           # Interface mobile optimisée
+│   ├── src/
+│   │   ├── api/              # Communication WebSocket
+│   │   ├── audio/            # Gestion audio (enregistrement, streaming)
+│   │   ├── media/            # Gestion vidéo et webcam
+│   │   └── utils/            # Utilitaires
+│   ├── styles/               # Feuilles de style CSS
+│   └── assets/               # Images et ressources statiques
+│
+├── server/                   # Serveur backend Python
+│   ├── core/                 # Logique métier principale
+│   │   ├── client_manager.py      # Gestionnaire des clients IA
+│   │   ├── gemini_client.py       # Client Google Gemini
+│   │   ├── langchain_client.py    # Client LangChain abstrait
+│   │   ├── openai_client.py       # Client OpenAI
+│   │   ├── session.py             # Gestion des sessions
+│   │   ├── websocket_handler.py   # Gestionnaire WebSocket
+│   │   ├── speech_services.py     # Services STT/TTS
+│   │   ├── model_armor.py         # Sécurité du contenu
+│   │   └── tools.py              # Outils et fonctions
+│   ├── config/
+│   │   ├── config.py              # Configuration système
+│   │   └── system-instructions.txt # Instructions IA
+│   ├── server.py             # Point d'entrée principal
+│   └── requirements.txt      # Dépendances Python
+│
+└── test_*.py                 # Scripts de test
+```
 
-## 🚀 Getting Started
+### 🔄 Flux de données
 
-Choose your path: run locally for development or deploy straight to the cloud.
+1. **Client** → WebSocket → **Serveur**
+2. **Serveur** → Traitement (STT, Model Armor) → **IA Client**
+3. **IA Client** → Réponse → **Serveur** → Traitement (TTS) → **Client**
 
-**Prerequisites:**
+## 🚀 Installation et configuration
 
-*   Python 3.8+
-*   API Keys:
-    *   Google Gemini API Key ([Get one here](https://makersuite.google.com/app/apikey))
-    *   OpenWeather API Key ([Get one here](https://openweathermap.org/api) - for weather tool)
-*   Google Cloud SDK (`gcloud` CLI) (Recommended for cloud deployment & secrets)
-*   Deployed Tool Functions (See [Cloud Functions Guide](./cloud-functions/README.md))
+### Prérequis
+
+- **Python 3.11+**
+- **Clés API** :
+  - Google Gemini API ou Google Cloud (Vertex AI)
+  - OpenAI API (optionnel)
+  - Brave Search API (pour les outils de recherche)
+
+### 🔧 Configuration du serveur
+
+1. **Cloner le projet** :
+```bash
+git clone <repository-url>
+cd poc-ia
+```
+
+2. **Installer les dépendances Python** :
+```bash
+cd server
+pip install -r requirements.txt
+```
+
+3. **Configuration environnement** :
+Créer un fichier `.env` dans le dossier `server/` :
+```env
+# Type de client IA (gemini ou openai)
+AI_CLIENT_TYPE=gemini
+
+# Configuration Gemini
+GEMINI_API_KEY=your_gemini_api_key
+GEMINI_MODEL=gemini-2.0-flash-exp
+
+# Configuration OpenAI (optionnel)
+OPENAI_API_KEY=your_openai_api_key
+OPENAI_MODEL=gpt-4o
+
+# Configuration Vertex AI (optionnel)
+USE_VERTEX=false
+GCP_PROJECT_ID=your_project_id
+GCP_LOCATION=us-central1
+
+# Fonctionnalités
+STREAMING_ENABLED=true
+MODEL_ARMOR_ENABLED=false
+TOOL_ENABLED=false
+
+# Model Armor (si activé)
+MODEL_ARMOR_LOCATION=us-central1
+MODEL_ARMOR_TEMPLATE_ID=your_template_id
+
+# Outils (si activés)
+BRAVE_SEARCH_API_KEY=your_brave_api_key
+
+# Instructions personnalisées (optionnel)
+INSTRUCTIONS_FILE=config/system-instructions.txt
+
+# Logging
+LOG_LEVEL=INFO
+```
+
+### 🌐 Configuration du client
+
+1. **Naviguer vers le dossier client** :
+```bash
+cd ../client
+```
+
+2. **Configurer l'endpoint WebSocket** :
+Modifier dans `index.html` et `mobile.html` :
+```javascript
+const wsEndpoint = 'ws://localhost:8081';  // Pour développement local
+// ou
+const wsEndpoint = 'wss://your-server-url'; // Pour production
+```
+
+## 🏃‍♂️ Utilisation
+
+### Développement local
+
+1. **Démarrer le serveur** :
+```bash
+cd server
+python server.py
+```
+Le serveur démarre sur `ws://localhost:8081`
+
+2. **Ouvrir le client** :
+- Ouvrir `client/index.html` dans un navigateur pour la version desktop
+- Ouvrir `client/mobile.html` pour la version mobile
+
+## 🎮 Guide d'utilisation
+
+### Interface utilisateur
+
+#### 🖥️ Mode Desktop
+- **Zone de chat** : Affichage des conversations avec support Markdown
+- **Entrée texte** : Saisie de messages textuels
+- **Bouton micro** : Enregistrement audio (maintenir appuyé)
+- **Options** :
+  - ✅ **Audio Response** : Activer les réponses vocales
+  - 🌊 **Streaming** : Réponses en temps réel (défaut)
+  - 🛡️ **Model Armor** : Filtrage de sécurité (incompatible avec streaming)
+- **Reset** : Réinitialiser la conversation
+
+#### 📱 Mode Mobile
+- Interface optimisée pour écrans tactiles
+- Boutons plus grands et navigation simplifiée
+- Support de la caméra avant/arrière
+- Partage d'écran disponible
+
+### 🔊 Fonctionnalités audio
+
+- **Enregistrement** : Cliquer et maintenir le bouton micro
+- **Transcription** : Conversion automatique parole → texte
+- **Synthèse vocale** : Réponses audio automatiques
+- **Streaming audio** : Lecture en temps réel pour une latence réduite
+
+### 🛡️ Modes de sécurité
+
+#### Streaming (défaut)
+- Réponses progressives en temps réel
+- Latence minimale
+- Meilleure expérience utilisateur
+
+#### Model Armor
+- Filtrage avancé du contenu
+- Sécurité renforcée
+- Mode non-streaming (latence plus élevée)
+
+> ⚠️ **Note** : Streaming et Model Armor sont mutuellement exclusifs
+
+## 🔧 Configuration avancée
+
+### Clients IA supportés
+
+#### 1. Google Gemini
+```env
+AI_CLIENT_TYPE=gemini
+GEMINI_API_KEY=your_key
+GEMINI_MODEL=gemini-2.0-flash-exp
+```
+
+#### 2. OpenAI
+```env
+AI_CLIENT_TYPE=openai
+OPENAI_API_KEY=your_key
+OPENAI_MODEL=gpt-4o
+```
+
+#### 3. Azure OpenAI
+```env
+AI_CLIENT_TYPE=openai
+OPENAI_API_KEY=your_key
+AZURE_OPENAI_BASE_URL=https://your-resource.openai.azure.com
+AZURE_OPENAI_API_VERSION=2024-02-01
+OPENAI_MODEL=gpt-4o
+```
+
+#### 4. Google Vertex AI
+```env
+AI_CLIENT_TYPE=gemini
+USE_VERTEX=true
+GCP_PROJECT_ID=your_project
+GCP_LOCATION=us-central1
+GEMINI_MODEL=gemini-2.0-flash-exp
+```
+
+### 🛠️ Outils et fonctions
+
+L'application supporte l'ajout d'outils personnalisés via LangChain :
+
+```env
+TOOL_ENABLED=true
+BRAVE_SEARCH_API_KEY=your_key
+```
+
+Les outils disponibles incluent :
+- **Recherche web** : Recherche d'informations en temps réel
+- **Fonctions personnalisées** : Extensibilité via l'API LangChain
+
+### 📝 Instructions système personnalisées
+
+Modifier `server/config/system-instructions.txt` pour personnaliser le comportement de l'IA :
+
+```text
+Vous êtes un assistant IA spécialisé en...
+Votre ton doit être...
+Vous devez toujours...
+```
+
+## 🔍 API et intégrations
+
+### WebSocket API
+
+#### Messages client → serveur
+
+```json
+// Message texte
+{
+  "type": "text",
+  "data": "Votre message",
+  "enable_audio": true,
+  "model_armor_enabled": false,
+  "streaming_enabled": true
+}
+
+// Message audio (base64)
+{
+  "type": "audio",
+  "data": "base64_audio_data",
+  "enable_audio": true,
+  "model_armor_enabled": false,
+  "streaming_enabled": true
+}
+
+// Reset conversation
+{
+  "type": "reset"
+}
+```
+
+#### Messages serveur → client
+
+```json
+// Réponse ready
+{ "ready": true }
+
+// Chunk de texte (streaming)
+{
+  "type": "text_chunk",
+  "data": "partie de texte"
+}
+
+// Texte complet
+{
+  "type": "text_content",
+  "data": "réponse complète"
+}
+
+// Audio chunk (streaming)
+{
+  "type": "audio_chunk",
+  "data": "base64_audio_chunk"
+}
+
+// Audio complet
+{
+  "type": "audio",
+  "data": "base64_audio_data"
+}
+
+// Transcription input
+{
+  "type": "input_transcription",
+  "data": "texte transcrit"
+}
+
+// Contenu bloqué
+{
+  "type": "blocked_content",
+  "data": {
+    "content_type": "user_prompt",
+    "message": "Raison du blocage",
+    "triggered_filters": ["filter1", "filter2"]
+  }
+}
+
+// Erreur
+{
+  "type": "error",
+  "data": {
+    "message": "Description erreur",
+    "error_type": "type_erreur"
+  }
+}
+```
+
+## 🐛 Dépannage
+
+### Problèmes courants
+
+#### 1. Erreur de connexion WebSocket
+- Vérifier que le serveur est démarré
+- Contrôler l'URL WebSocket dans le client
+- Vérifier les règles de firewall
+
+#### 2. Erreur d'authentification API
+- Vérifier les clés API dans `.env`
+- Contrôler les permissions Google Cloud
+- Vérifier les quotas API
+
+#### 3. Problèmes audio
+- Autoriser l'accès au microphone dans le navigateur
+- Vérifier la compatibilité audio (Chrome/Firefox recommandés)
+- Contrôler les paramètres audio du système
+
+#### 4. Model Armor non fonctionnel
+```env
+MODEL_ARMOR_ENABLED=true
+MODEL_ARMOR_LOCATION=us-central1
+MODEL_ARMOR_TEMPLATE_ID=your_template_id
+```
+
+### 📊 Monitoring et logs
+
+#### Logs serveur
+```bash
+# Activer debug
+LOG_LEVEL=DEBUG
+
+# Logs en temps réel
+python server.py
+```
+
+#### Logs client
+Ouvrir la console développeur du navigateur (F12)
+
+### 🧪 Tests
+
+```bash
+# Test serveur basique
+python test_gemini.py
+
+# Test Model Armor
+python test_model_armor.py
+
+# Test OpenAI
+python test_openai.py
+```
+
+## 🔒 Sécurité
+
+### Bonnes pratiques
+
+1. **Clés API** :
+   - Utiliser Google Secret Manager en production
+   - Ne jamais commiter les clés dans le code
+   - Rotation régulière des clés
+
+2. **Model Armor** :
+   - Activer pour les environnements de production
+   - Configurer des templates de filtrage adaptés
+   - Monitorer les contenus bloqués
+
+3. **Réseau** :
+   - Utiliser HTTPS/WSS en production
+   - Configurer CORS approprié
+   - Limiter les connexions par IP
+
+## 🚀 Optimisation des performances
+
+### Streaming vs Non-streaming
+
+| Mode | Latence | Sécurité | Expérience |
+|------|---------|----------|------------|
+| **Streaming** | 🟢 Faible | 🟡 Standard | 🟢 Excellent |
+| **Model Armor** | 🟡 Moyenne | 🟢 Élevée | 🟡 Bon |
+
+### Recommandations
+
+- **Développement** : Streaming activé
+- **Production publique** : Model Armor activé
+- **Production interne** : Streaming avec monitoring
+
+## 📚 Documentation technique
+
+### Architecture des composants
+
+#### Serveur (Python)
+- **`websocket_handler.py`** : Gestionnaire principal WebSocket
+- **`session.py`** : Gestion des sessions utilisateur
+- **`client_manager.py`** : Gestionnaire singleton des clients IA
+- **`speech_services.py`** : Services STT/TTS Google Cloud
+- **`model_armor.py`** : Intégration Google Model Armor
+
+#### Client (JavaScript)
+- **`aimodel-api.js`** : API WebSocket principale
+- **`audio-recorder.js`** : Enregistrement audio
+- **`streaming-tts.js`** : Lecture audio streamée
+- **`media-handler.js`** : Gestion vidéo/webcam
+
+### Extensibilité
+
+#### Ajouter un nouveau client IA
+1. Créer une classe héritant de `LangChainClient`
+2. Implémenter les méthodes abstraites
+3. Ajouter la configuration dans `config.py`
+4. Enregistrer dans `client_manager.py`
+
+#### Ajouter des outils personnalisés
+1. Configurer `TOOL_ENABLED=true`
+2. Ajouter les outils LangChain dans `tools.py`
+3. Configurer les API keys nécessaires
+
+## 🤝 Contribution
+
+### Guide de développement
+
+1. **Fork** le projet
+2. Créer une **branche feature** (`git checkout -b feature/nouvelle-fonctionnalité`)
+3. **Commiter** les changements (`git commit -am 'Ajout nouvelle fonctionnalité'`)
+4. **Push** la branche (`git push origin feature/nouvelle-fonctionnalité`)
+5. Créer une **Pull Request**
+
+### Standards de code
+
+- **Python** : PEP 8, type hints, docstrings
+- **JavaScript** : ES6+, JSDoc, modules ES
+- **Tests** : Coverage > 80%
+- **Logs** : Messages informatifs et debug appropriés
+
+## 📄 Licence
+
+Ce projet est sous licence Apache 2.0. Voir le fichier `LICENSE` pour plus de détails.
+
+## 🙏 Remerciements
+
+- **Google** pour les APIs Gemini et Cloud Services
+- **OpenAI** pour l'API GPT
+- **LangChain** pour le framework d'orchestration IA
+- **OnePoint** pour le support et le branding
 
 ---
 
-### 1. 💻 Run Locally
-
-These are the basic steps. For more detailed instructions, see the **[Local Setup Guide](./docs/local_setup.md)**.
-
-1.  **Clone the repo:**
-    ```bash
-    git clone https://github.com/heiko-hotz/project-livewire.git
-    cd project-livewire
-    ```
-
-2.  **Configure Backend:**
-    ```bash
-    cd server
-    cp .env.example .env
-    nano .env # Edit with your API keys & Function URLs
-    # --> See server/README.md for detailed .env options <--
-    ```
-    *   *Minimum required in `.env`:* `GOOGLE_API_KEY` (if not using Vertex/ADC), `WEATHER_FUNCTION_URL`, etc.
-
-3.  **Run Backend:**
-    ```bash
-    pip install -r requirements.txt
-    python server.py
-    # Backend runs on localhost:8081
-    ```
-
-4.  **Run Frontend (in a *new* terminal):**
-    ```bash
-    cd ../client
-    python -m http.server 8000
-    # Frontend served on localhost:8000
-    ```
-
-5.  **Access:**
-    *   Dev UI: `http://localhost:8000/index.html`
-    *   Mobile UI: `http://localhost:8000/mobile.html`
-
----
-
-### 2. ☁️ Deploy to Google Cloud Run
-
-This uses Cloud Build to containerize and deploy the client & server. For more detailed step-by-step instructions, refer to the **[Cloud Deployment Guide](./docs/cloud_deployment.md)**.
-
-1.  **Setup Google Cloud:**
-    *   Set your project: `gcloud config set project YOUR_PROJECT_ID`
-    *   Enable APIs (Run, Cloud Build, Secret Manager, etc.).
-    *   Create Secrets (`GOOGLE_API_KEY`, `OPENWEATHER_API_KEY`) in Secret Manager.
-    *   Create a Service Account (`livewire-backend`) with Secret Accessor role.
-    *   Deploy Tool Functions (See [Cloud Functions Guide](./cloud-functions/README.md)).
-
-2.  **Deploy Backend:**
-    ```bash
-    # Make sure PROJECT_ID is set in your environment or cloudbuild.yaml
-    gcloud builds submit --config server/cloudbuild.yaml
-    ```
-
-3.  **Get Backend URL:** Note the URL output by the previous command (or use `gcloud run services describe livewire-backend...`). Let's call it `YOUR_BACKEND_URL`.
-
-4.  **Deploy Frontend:**
-    ```bash
-    # Pass the backend URL to the frontend build
-    gcloud builds submit --config client/cloudbuild.yaml --substitutions=_BACKEND_URL=YOUR_BACKEND_URL
-    ```
-    *(Note: Ensure client code uses the provided `_BACKEND_URL` instead of localhost. See `docs/cloud_deployment.md` for details).*
-
-5.  **Access:** Get the frontend service URL (`gcloud run services describe livewire-ui...`) and open it in your browser.
-
----
-
-## 🏗️ Architecture Overview
-
-Project Livewire consists of:
-
-1.  **Client (`client/`):** Vanilla JS frontend handling UI, media capture, and WebSocket connection. ([Details](./client/README.md))
-2.  **Server (`server/`):** Python WebSocket server proxying to Gemini, managing sessions, and calling tools. ([Details](./server/README.md))
-3.  **Tools (`cloud-functions/`):** Google Cloud Functions providing external capabilities (weather, calendar). ([Details](./cloud-functions/README.md))
-4.  **Gemini API:** Google's multimodal AI model accessed via the Live API.
-
-![Architecture Diagram](assets/architecture.png)
-*(User -> Client -> Server -> Gemini API / Tools -> Server -> Client -> User)*
-
-## 🔧 Tools & Configuration
-
-*   Tools like weather and calendar are implemented as separate Cloud Functions for modularity. See the [Cloud Functions README](./cloud-functions/README.md) for setup.
-*   Server configuration (API keys, Function URLs) is managed via environment variables and Google Cloud Secret Manager. See the [Server README](./server/README.md#configuration) for details.
-
-## ❓ Troubleshooting
-
-*   **Local:** Check terminal output for errors. Ensure API keys and Function URLs in `.env` are correct. Consult the [Local Setup Guide](./docs/local_setup.md).
-*   **Cloud Run:** Check Cloud Build and Cloud Run logs. Verify Service Account permissions and Secret Manager setup. Consult the [Cloud Deployment Guide](./docs/cloud_deployment.md).
-*   See component READMEs (`client/`, `server/`, `cloud-functions/`) for more specific tips.
-
-## 📜 License
-
-This project is licensed under the Apache License 2.0. See the [LICENSE](./LICENSE) file.
-
-## 🤝 Contributing & Disclaimer
-
-This is a personal project by [Heiko Hotz](https://github.com/heiko-hotz) to explore Gemini capabilities. Suggestions and feedback are welcome via Issues or Pull Requests.
-
-**This project is developed independently and does not reflect the views or efforts of Google.**
+**Project Livewire** - Une expérience de conversation IA multimodale de nouvelle génération 🚀

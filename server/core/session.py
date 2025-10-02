@@ -3,7 +3,7 @@ Session management with global client singleton pattern
 """
 
 from dataclasses import dataclass, field
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, AsyncGenerator
 import asyncio
 import uuid
 import logging
@@ -67,6 +67,35 @@ class SessionState:
             import traceback
             logger.error(f"Full traceback:\n{traceback.format_exc()}")
             return f"Erreur lors de l'envoi du message: {str(e)}"
+    
+    async def send_message_stream(self, message: str) -> AsyncGenerator[str, None]:
+        """Send a message using the global client and get streaming response"""        
+        try:
+            # Get the singleton client for this session's type
+            client = client_manager.get_client(self.client_type)
+
+            if not client or not client.is_ready():
+                yield "Erreur: Client IA non disponible"
+                return
+            
+            # Add user message to history
+            self.add_to_history("user", message)
+            
+            # Stream response
+            full_response = ""
+            async for chunk in client.send_message_stream(message, self.session_id):
+                full_response += chunk
+                yield chunk
+            
+            # Add complete response to history
+            if full_response:
+                self.add_to_history("assistant", full_response)
+            
+        except Exception as e:
+            logger.error(f"Error sending streaming message in session {self.session_id}: {e}")
+            import traceback
+            logger.error(f"Full traceback:\n{traceback.format_exc()}")
+            yield f"Erreur lors de l'envoi du message: {str(e)}"
     
     def reset_conversation(self):
         """Reset the conversation for this session"""

@@ -43,23 +43,36 @@
     <p>Speak into your microphone and optionally share your webcam or screen to engage in a multimedia conversation.</p>
   </div>
 
-  <div class="input-container">
-    <button id="micButton" disabled class="action-button">
-      <span class="material-symbols-outlined">mic</span>
-    </button>
-    <div class="text-input-container">
-      <input type="text" id="textInput" placeholder="Type your message..." class="text-input">
-      <button id="sendButton" class="action-button">
-        <span class="material-symbols-outlined">send</span>
-      </button>
+  <!-- Contrôles de configuration en haut -->
+  <div class="controls-container">
+    <div class="controls-row">
+      <!-- Audio & Streaming -->
       <label class="audio-toggle">
         <input type="checkbox" id="enableAudio" checked>
         <span class="checkmark"></span>
         Audio Response
       </label>
-      <button id="resetButton" class="action-button">
-        <span class="material-symbols-outlined">refresh</span>
-      </button>
+      <label class="audio-toggle">
+        <input type="checkbox" id="enableStreaming" checked>
+        <span class="checkmark"></span>
+        🌊 Streaming
+      </label>
+      
+      <!-- Model Selector -->
+      <div class="model-selector">
+        <label for="modelSelect">🤖</label>
+        <select id="modelSelect" class="model-select">
+          <option value="gemini">Gemini</option>
+          <option value="openai">OpenAI</option>
+        </select>
+      </div>
+      
+      <!-- Model Armor -->
+      <label class="audio-toggle">
+        <input type="checkbox" id="enableModelArmor">
+        <span class="checkmark"></span>
+        🛡️ Model Armor
+      </label>
     </div>
   </div>
 
@@ -69,24 +82,88 @@
 
   <div id="output"></div>
 
+  <!-- Input principal en bas -->
+  <div class="input-container">
+    <div class="main-input-section">
+      <button id="micButton" disabled class="action-button">
+        <span class="material-symbols-outlined">mic</span>
+      </button>
+      <div class="text-input-container">
+        <input type="text" id="textInput" placeholder="Type your message..." class="text-input">
+        <button id="sendButton" class="action-button">
+          <span class="material-symbols-outlined">send</span>
+        </button>
+      </div>
+      <button id="resetButton" class="action-button">
+        <span class="material-symbols-outlined">refresh</span>
+      </button>
+    </div>
+  </div>
+
   <!-- Load EventEmitter3 first -->
   <script src="https://cdn.jsdelivr.net/npm/eventemitter3@5.0.1/dist/eventemitter3.umd.min.js"></script>
+  
+  <!-- Load Marked for Markdown parsing -->
+  <script src="https://cdn.jsdelivr.net/npm/marked@11.1.1/marked.min.js"></script>
 
   <script type="module">
     import { PushToTalkRecorder } from './src/audio/push-to-talk-recorder.js';
     import { AudioStreamer } from './src/audio/audio-streamer.js';
-    import { GeminiAPI } from './src/api/gemini-api.js';
+    import { StreamingTTS } from './src/audio/streaming-tts.js';
+    import { AIModelAPI } from './src/api/aimodel-api.js';
     import { base64ToArrayBuffer } from './src/utils/utils.js';
 
     // Initialize components
     const output = document.getElementById('output');
     const audioContext = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
     const audioStreamer = new AudioStreamer(audioContext);
+    const streamingTTS = new StreamingTTS(audioContext);
     const pushToTalkRecorder = new PushToTalkRecorder(audioContext);
-    const wsEndpoint = 'ws://localhost:8081';
-    const api = new GeminiAPI(wsEndpoint);
+    // Configuration pour Docker (backend) ou développement local
+    const wsEndpoint = window.location.hostname === 'localhost' ? 'ws://localhost:8081' : `ws://${window.location.hostname}:8081`;
+    const api = new AIModelAPI(wsEndpoint);
 
     let isRecording = false;
+    let currentStreamingElement = null;  // Keep track of current streaming response element
+    let isStreamingAudio = false;  // Track if we're using streaming audio
+
+    // Configure streaming TTS callback
+    streamingTTS.onComplete = () => {
+      console.log('StreamingTTS playback completed');
+      isStreamingAudio = false;
+    };
+
+    // Configure marked for better rendering
+    marked.setOptions({
+      breaks: true,
+      gfm: true,
+      headerIds: false,
+      mangle: false
+    });
+
+    // Utility function to render markdown
+    function renderMarkdown(text) {
+      try {
+        return marked.parse(text);
+      } catch (error) {
+        console.error('Error parsing markdown:', error);
+        return text; // Fallback to plain text
+      }
+    }
+
+    // Utility function to create message element with markdown support
+    function createMessageElement(text, className, useMarkdown = true) {
+      const messageElement = document.createElement('div');
+      messageElement.className = `message ${className}`;
+      
+      if (useMarkdown) {
+        messageElement.innerHTML = renderMarkdown(text);
+      } else {
+        messageElement.textContent = text;
+      }
+      
+      return messageElement;
+    }
 
     // Initialize push-to-talk recorder
     pushToTalkRecorder.onRecordingStart = () => {
@@ -103,7 +180,9 @@
 
     pushToTalkRecorder.onAudioData = (base64Audio) => {
       const enableAudio = document.getElementById('enableAudio').checked;
-      api.sendAudioMessage(base64Audio, enableAudio);
+      const enableModelArmor = document.getElementById('enableModelArmor').checked;
+      const enableStreaming = document.getElementById('enableStreaming').checked;
+      api.sendAudioMessage(base64Audio, enableAudio, enableModelArmor, enableStreaming);
     };
 
     pushToTalkRecorder.onError = (error) => {
@@ -116,8 +195,46 @@
       logMessage('✅ Connected to AI assistant');
     };
 
+    api.onConfigReceived = (config) => {
+      console.log('Received server configuration:', config);
+      
+      // Set default model from server config
+      if (config.default_model) {
+        const modelSelect = document.getElementById('modelSelect');
+        modelSelect.value = config.default_model;
+        modelSelect.dataset.currentModel = config.default_model;
+        logMessage(`🤖 Default model from server: ${config.default_model.toUpperCase()}`, 'system');
+      }
+      
+      // Set default streaming state
+      if (config.streaming_enabled !== undefined) {
+        const streamingCheckbox = document.getElementById('enableStreaming');
+        streamingCheckbox.checked = config.streaming_enabled;
+        if (config.streaming_enabled) {
+          logMessage('🌊 Streaming enabled by server configuration', 'system');
+        }
+      }
+      
+      // Set default model armor state
+      if (config.model_armor_enabled !== undefined) {
+        const modelArmorCheckbox = document.getElementById('enableModelArmor');
+        modelArmorCheckbox.checked = config.model_armor_enabled;
+        if (config.model_armor_enabled) {
+          logMessage('🛡️ Model Armor enabled by server configuration', 'system');
+          // Disable streaming if model armor is enabled
+          const streamingCheckbox = document.getElementById('enableStreaming');
+          streamingCheckbox.checked = false;
+          streamingCheckbox.disabled = true;
+        }
+      }
+      
+      // Apply mutual exclusion logic after receiving server config
+      updateControlsState();
+    };
+
     api.onAudioData = async (audioData) => {
       try {
+        isStreamingAudio = false;  // This is non-streaming audio
         const arrayBuffer = base64ToArrayBuffer(audioData);
         audioStreamer.addPCM16(new Uint8Array(arrayBuffer));
         audioStreamer.resume();
@@ -126,14 +243,86 @@
       }
     };
 
+    // Handle streaming audio chunks
+    api.onAudioChunk = async (audioData) => {
+      try {
+        isStreamingAudio = true;  // We're now using streaming audio
+        streamingTTS.addAudioChunk(audioData);
+        console.log('Added streaming audio chunk to streaming TTS queue');
+      } catch (error) {
+        console.error('Error adding streaming audio chunk:', error);
+      }
+    };
+
+    // Handle streaming audio completion
+    api.onAudioComplete = () => {
+      console.log('Streaming audio completed');
+      streamingTTS.markStreamingComplete();
+      isStreamingAudio = false;  // Reset streaming state
+    };
+
     api.onTextContent = (text) => {
       if (text.trim()) {
-        logMessage('🤖 ' + text, 'ai-response');
+        // If we were streaming, this is the complete message - convert to markdown and update
+        if (currentStreamingElement) {
+          // Remove streaming animation
+          currentStreamingElement.classList.remove('streaming');
+          
+          // Get the raw text that was accumulated during streaming
+          const rawText = currentStreamingElement.getAttribute('data-raw-text') || ('🤖 ' + text);
+          currentStreamingElement.removeAttribute('data-raw-text');
+          
+          // Convert the complete text to markdown
+          const markdownContent = renderMarkdown(rawText);
+          currentStreamingElement.innerHTML = markdownContent;
+          
+          // Add timestamp to the streaming element
+          const timestamp = new Date().toLocaleTimeString();
+          const timeElement = document.createElement('span');
+          timeElement.className = 'timestamp';
+          timeElement.textContent = ` [${timestamp}]`;
+          currentStreamingElement.appendChild(timeElement);
+          currentStreamingElement = null;
+        } else {
+          // Non-streaming response with markdown
+          logMarkdownMessage('🤖 ' + text, 'ai-response');
+        }
+      }
+    };
+
+    api.onTextChunk = (chunk) => {
+      if (chunk) {
+        // If this is the start of a new streaming response
+        if (!currentStreamingElement) {
+          currentStreamingElement = document.createElement('div');
+          currentStreamingElement.className = 'message ai-response streaming';
+          currentStreamingElement.setAttribute('data-raw-text', '🤖 '); // Store raw text for markdown conversion later
+          currentStreamingElement.textContent = '🤖 ';
+          output.appendChild(currentStreamingElement);
+        }
+        
+        // Append the chunk to the raw text and display
+        const rawText = currentStreamingElement.getAttribute('data-raw-text') + chunk;
+        currentStreamingElement.setAttribute('data-raw-text', rawText);
+        currentStreamingElement.textContent = rawText;
+        
+        // Auto-scroll to show new content
+        output.scrollTop = output.scrollHeight;
       }
     };
 
     api.onTurnComplete = () => {
-      audioStreamer.complete();
+      // Only complete audio streamer if we're not using streaming audio
+      // (streaming audio calls complete in onAudioComplete)
+      if (!isStreamingAudio) {
+        audioStreamer.complete();
+      }
+      
+      // Reset streaming element reference and remove animation when turn is complete
+      if (currentStreamingElement) {
+        currentStreamingElement.classList.remove('streaming');
+        currentStreamingElement = null;
+      }
     };
 
     api.onInputTranscription = (text) => {
@@ -163,6 +352,21 @@
 
     api.onConversationReset = () => {
       logMessage('🔄 Conversation reset', 'system');
+    };
+
+    api.onModelSwitched = (data) => {
+      const modelSelect = document.getElementById('modelSelect');
+      if (data.success) {
+        logMessage(`🤖 Switched to ${data.model_type.toUpperCase()} model`, 'system');
+        // Update the current model tracker
+        modelSelect.dataset.currentModel = data.model_type;
+        modelSelect.value = data.model_type;
+      } else {
+        logMessage(`❌ Failed to switch model: ${data.message}`, 'error');
+        // Revert to current model on failure
+        const currentModel = modelSelect.dataset.currentModel || 'gemini';
+        modelSelect.value = currentModel;
+      }
     };
 
     api.onError = (error) => {
@@ -202,6 +406,22 @@
       output.scrollTop = output.scrollHeight;
     }
 
+    function logMarkdownMessage(message, type = "") {
+      const messageElement = document.createElement('div');
+      messageElement.className = `message ${type}`;
+      messageElement.innerHTML = renderMarkdown(message);
+      
+      // Add timestamp
+      const timestamp = new Date().toLocaleTimeString();
+      const timeElement = document.createElement('span');
+      timeElement.className = 'timestamp';
+      timeElement.textContent = ` [${timestamp}]`;
+      messageElement.appendChild(timeElement);
+      
+      output.appendChild(messageElement);
+      output.scrollTop = output.scrollHeight;
+    }
+
     function sendTextMessage() {
       const textInput = document.getElementById('textInput');
       const text = textInput.value.trim();
@@ -210,19 +430,56 @@
       // Clear input
       textInput.value = '';
 
+      // Reset streaming element to ensure clean start
+      currentStreamingElement = null;
+
       // Log user message
       logMessage('👤 You: ' + text, 'user-message');
 
       // Send text message
       const enableAudio = document.getElementById('enableAudio').checked;
-      api.sendTextMessage(text, enableAudio);
+      const enableModelArmor = document.getElementById('enableModelArmor').checked;
+      const enableStreaming = document.getElementById('enableStreaming').checked;
+      api.sendTextMessage(text, enableAudio, enableModelArmor, enableStreaming);
     }
 
     function resetConversation() {
       if (confirm('Reset the conversation? This will clear the chat history.')) {
         api.resetConversation();
         output.innerHTML = '';
-        logMessage('🔄 Conversation reset', 'system');
+      }
+    }
+
+    function switchModel() {
+      const modelSelect = document.getElementById('modelSelect');
+      const selectedModel = modelSelect.value;
+      
+      if (confirm(`Switch to ${selectedModel.toUpperCase()} model? This will reset the conversation.`)) {
+        api.switchModel(selectedModel);
+        output.innerHTML = '';
+      } else {
+        // Revert selection if user cancels
+        const currentModel = modelSelect.dataset.currentModel || 'gemini';
+        modelSelect.value = currentModel;
+      }
+    }
+
+    function updateControlsState() {
+      const modelArmorCheckbox = document.getElementById('enableModelArmor');
+      const streamingCheckbox = document.getElementById('enableStreaming');
+      
+      if (modelArmorCheckbox.checked) {
+        streamingCheckbox.checked = false;
+        streamingCheckbox.disabled = true;
+      } else {
+        streamingCheckbox.disabled = false;
+      }
+      
+      if (streamingCheckbox.checked) {
+        modelArmorCheckbox.checked = false;
+        modelArmorCheckbox.disabled = true;
+      } else {
+        modelArmorCheckbox.disabled = false;
       }
     }
 
@@ -242,6 +499,7 @@
 
     document.getElementById('sendButton').onclick = sendTextMessage;
     document.getElementById('resetButton').onclick = resetConversation;
+    document.getElementById('modelSelect').onchange = switchModel;
 
     // Add keypress handler for text input
     document.getElementById('textInput').addEventListener('keypress', function (e) {
@@ -258,10 +516,38 @@
     window.addEventListener('beforeunload', () => {
       pushToTalkRecorder.cleanup();
       audioStreamer.stop();
+      streamingTTS.stop();
+    });
+
+    // Add logic to handle Model Armor and Streaming dependencies
+    const modelArmorCheckbox = document.getElementById('enableModelArmor');
+    const streamingCheckbox = document.getElementById('enableStreaming');
+
+    modelArmorCheckbox.addEventListener('change', function() {
+      if (this.checked) {
+        logMessage('⚠️ Streaming disabled because Model Armor is enabled (incompatible modes)', 'warning');
+      } else {
+        logMessage('✅ Streaming option available (Model Armor disabled)', 'system');
+      }
+      updateControlsState();
+    });
+
+    streamingCheckbox.addEventListener('change', function() {
+      if (this.checked) {
+        logMessage('⚠️ Model Armor disabled because Streaming is enabled (incompatible modes)', 'warning');
+      } else {
+        logMessage('✅ Model Armor option available (Streaming disabled)', 'system');
+      }
+      updateControlsState();
     });
 
     // Initial message
     logMessage('🚀 Welcome to Project Livewire! Type a message or hold the microphone button to speak.', 'system');
+    logMessage('💡 Configure Model Armor OR Streaming (mutually exclusive modes)', 'system');
+    
+    // Initialize model selector with default value (will be overridden by server config)
+    const modelSelect = document.getElementById('modelSelect');
+    modelSelect.dataset.currentModel = 'gemini'; // Fallback default
   </script>
 </body>
 

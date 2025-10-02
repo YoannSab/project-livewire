@@ -1,0 +1,35 @@
+services:
+  # Service backend (serveur Python WebSocket)
+  backend:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    ports:
+      - "8081:8081"
+    environment:
+      - LOG_LEVEL=INFO
+    env_file:
+      - ./server/.env
+    volumes:
+      # Monter le code source pour le développement (optionnel)
+      - ./server:/app
+    restart: unless-stopped
+    networks:
+      - livewire-network
+
+  # Service frontend (client web)
+  frontend:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+    networks:
+      - livewire-network
+
+networks:
+  livewire-network:
+    driver: bridge
